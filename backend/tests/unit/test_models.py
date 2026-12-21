@@ -7,6 +7,7 @@ from modelmesh.db.base import Base
 
 EXPECTED_TABLES = {
     "organizations",
+    "org_memberships",
     "users",
     "api_keys",
     "providers",
@@ -15,14 +16,17 @@ EXPECTED_TABLES = {
     "gateway_requests",
     "provider_attempts",
     "usage_ledger",
+    "audit_logs",
 }
 
 
 def test_all_phase1_models_registered_in_metadata() -> None:
     assert set(orm_models.__all__) == {
         "ApiKey",
+        "AuditLog",
         "Budget",
         "Model",
+        "OrgMembership",
         "Organization",
         "Provider",
         "Request",
