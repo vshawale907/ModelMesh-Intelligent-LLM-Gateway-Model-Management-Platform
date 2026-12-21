@@ -1,21 +1,47 @@
+import { Suspense, lazy } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "./app/auth-context";
 import { AppLayout } from "./app/Layout";
 import { LoadingState } from "./components/ui";
-import { ApiKeysPage } from "./features/api-keys/ApiKeysPage";
 import { LoginPage, RegisterPage } from "./features/auth/AuthPages";
-import { BenchmarksPage } from "./features/benchmarks/BenchmarksPage";
-import { BudgetsPage } from "./features/budgets/BudgetsPage";
-import { RequestDetailPage } from "./features/logs/RequestDetailPage";
-import { RequestsPage } from "./features/logs/RequestsPage";
-import { ModelsPage } from "./features/models/ModelsPage";
-import { DashboardPage } from "./features/overview/DashboardPage";
-import { PlaygroundPage } from "./features/playground/PlaygroundPage";
-import { ProvidersPage } from "./features/providers/ProvidersPage";
-import { RoutingPage } from "./features/routing/RoutingPage";
-import { SettingsPage } from "./features/settings/SettingsPage";
-import { UsagePage } from "./features/usage/UsagePage";
+
+const DashboardPage = lazy(() =>
+  import("./features/overview/DashboardPage").then((m) => ({ default: m.DashboardPage })),
+);
+const ProvidersPage = lazy(() =>
+  import("./features/providers/ProvidersPage").then((m) => ({ default: m.ProvidersPage })),
+);
+const ModelsPage = lazy(() =>
+  import("./features/models/ModelsPage").then((m) => ({ default: m.ModelsPage })),
+);
+const RoutingPage = lazy(() =>
+  import("./features/routing/RoutingPage").then((m) => ({ default: m.RoutingPage })),
+);
+const ApiKeysPage = lazy(() =>
+  import("./features/api-keys/ApiKeysPage").then((m) => ({ default: m.ApiKeysPage })),
+);
+const BudgetsPage = lazy(() =>
+  import("./features/budgets/BudgetsPage").then((m) => ({ default: m.BudgetsPage })),
+);
+const UsagePage = lazy(() =>
+  import("./features/usage/UsagePage").then((m) => ({ default: m.UsagePage })),
+);
+const BenchmarksPage = lazy(() =>
+  import("./features/benchmarks/BenchmarksPage").then((m) => ({ default: m.BenchmarksPage })),
+);
+const RequestsPage = lazy(() =>
+  import("./features/logs/RequestsPage").then((m) => ({ default: m.RequestsPage })),
+);
+const RequestDetailPage = lazy(() =>
+  import("./features/logs/RequestDetailPage").then((m) => ({ default: m.RequestDetailPage })),
+);
+const PlaygroundPage = lazy(() =>
+  import("./features/playground/PlaygroundPage").then((m) => ({ default: m.PlaygroundPage })),
+);
+const SettingsPage = lazy(() =>
+  import("./features/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })),
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -44,7 +70,14 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <BrowserRouter>
-          <Routes>
+          <Suspense
+            fallback={
+              <div className="p-8">
+                <LoadingState message="Loading view..." />
+              </div>
+            }
+          >
+            <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route
@@ -68,7 +101,8 @@ export function App() {
               <Route path="/settings" element={<SettingsPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+            </Routes>
+          </Suspense>
         </BrowserRouter>
       </AuthProvider>
     </QueryClientProvider>
