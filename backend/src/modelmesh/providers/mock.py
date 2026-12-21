@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import deque
+from collections.abc import AsyncIterator
 from enum import StrEnum
 
 from modelmesh.providers.base import BaseProvider
@@ -20,6 +21,7 @@ from modelmesh.providers.schemas import (
     ProviderHealth,
     ProviderRequest,
     ProviderResponse,
+    ProviderStreamChunk,
     TokenUsage,
 )
 
@@ -44,7 +46,7 @@ class MockProvider(BaseProvider):
         system_messages=True,
         json_mode=True,
         tools=False,
-        streaming=False,
+        streaming=True,
         usage_reporting=True,
     )
 
@@ -136,6 +138,29 @@ class MockProvider(BaseProvider):
             ),
             latency_ms=latency_ms,
             upstream_request_id=f"mock-req-{self.call_count}",
+        )
+
+    async def stream_chat_completion(
+        self, request: ProviderRequest
+    ) -> AsyncIterator[ProviderStreamChunk]:
+        """Yield deterministic word-by-word chunks matching the configured MockScenario."""
+        result = await self.chat_completion(request)
+        words = result.content.split(" ")
+        for idx, word in enumerate(words):
+            suffix = " " if idx < len(words) - 1 else ""
+            yield ProviderStreamChunk(
+                provider=self.name,
+                model=result.model,
+                delta_content=f"{word}{suffix}",
+                upstream_request_id=result.upstream_request_id,
+            )
+        yield ProviderStreamChunk(
+            provider=self.name,
+            model=result.model,
+            delta_content="",
+            finish_reason=result.finish_reason,
+            usage=result.usage,
+            upstream_request_id=result.upstream_request_id,
         )
 
     async def health_check(self) -> ProviderHealth:
