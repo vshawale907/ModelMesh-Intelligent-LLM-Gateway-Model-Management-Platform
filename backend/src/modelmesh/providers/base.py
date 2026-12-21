@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 from pydantic import SecretStr
 
+from modelmesh.providers.exceptions import ProviderResponseError
 from modelmesh.providers.schemas import (
     ProviderCapabilities,
     ProviderHealth,
     ProviderRequest,
     ProviderResponse,
+    ProviderStreamChunk,
 )
 
 
@@ -40,6 +43,21 @@ class BaseProvider(ABC):
     @abstractmethod
     async def chat_completion(self, request: ProviderRequest) -> ProviderResponse:
         """Execute a normalized non-streaming chat completion request."""
+
+    def stream_chat_completion(
+        self, request: ProviderRequest
+    ) -> AsyncIterator[ProviderStreamChunk]:
+        """Yield incremental chunks for SSE streaming chat completions."""
+
+        async def _unsupported() -> AsyncIterator[ProviderStreamChunk]:
+            raise ProviderResponseError(
+                f"Streaming is not supported by provider '{self.name}'.",
+                provider=self.name,
+                model=request.model,
+            )
+            yield  # pragma: no cover
+
+        return _unsupported()
 
     @abstractmethod
     async def health_check(self) -> ProviderHealth:

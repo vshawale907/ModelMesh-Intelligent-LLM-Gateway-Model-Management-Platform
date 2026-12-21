@@ -75,6 +75,19 @@ class ProviderResponse(BaseModel):
     upstream_request_id: str | None = None
 
 
+class ProviderStreamChunk(BaseModel):
+    """Normalized incremental chunk emitted during SSE streaming completions."""
+
+    model_config = ConfigDict(frozen=True)
+
+    provider: str
+    model: str
+    delta_content: str = ""
+    finish_reason: str | None = None
+    usage: TokenUsage | None = None
+    upstream_request_id: str | None = None
+
+
 class ProviderHealth(BaseModel):
     """Result of a lightweight provider health/connectivity probe."""
 
