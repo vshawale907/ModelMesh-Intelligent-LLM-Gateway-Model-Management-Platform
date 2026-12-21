@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import uuid
+from collections.abc import AsyncIterator
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Header, Response
 from fastapi import Request as FastAPIRequest
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
 from modelmesh.api.deps import (
@@ -37,6 +40,7 @@ from modelmesh.modules.gateway.schemas import (
     GatewayModelListResponse,
 )
 from modelmesh.modules.gateway.service import AllProvidersFailedError, GatewayService
+from modelmesh.modules.gateway.streaming import stream_as_openai_sse
 from modelmesh.modules.rate_limit.limiter import RateLimiterService, RedisTokenBucketBackend
 from modelmesh.modules.resilience.circuit_breaker import CircuitBreakerRegistry
 from modelmesh.modules.resilience.metrics import RoutingMetricsRecorder
@@ -120,7 +124,7 @@ async def list_gateway_models(
     return GatewayModelListResponse(data=cards)
 
 
-@router.post("/chat/completions", response_model=ChatCompletionResponse)
+@router.post("/chat/completions", response_model=None)
 async def create_chat_completion(
     http_request: FastAPIRequest,
     response: Response,
@@ -133,19 +137,13 @@ async def create_chat_completion(
     budget_service: BudgetServiceDep,
     session: DbSessionDep,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
-) -> ChatCompletionResponse:
-    """Execute a unified, rate-limited, budgeted, routed non-streaming completion."""
-    if payload.stream:
-        raise ValidationError(
-            "Streaming responses are not yet supported on /v1/chat/completions.",
-            code="stream_not_supported",
-        )
-
+) -> ChatCompletionResponse | StreamingResponse:
+    """Execute a unified, rate-limited, budgeted, routed chat completion (JSON or SSE)."""
     if payload.model != "auto":
         api_key_service.assert_model_allowed(api_key, payload.model)
 
     org_id_str = str(api_key.organization_id)
-    if idempotency_key and idempotency_key.strip():
+    if not payload.stream and idempotency_key and idempotency_key.strip():
         cached = await idempotency_store.get(
             organization_id=org_id_str,
             key=idempotency_key,
@@ -265,6 +263,92 @@ async def create_chat_completion(
         stop=payload.to_stop_list(),
         timeout_seconds=settings.default_provider_timeout_seconds,
     )
+
+    if payload.stream:
+        plan = engine.select_candidates(
+            policy=policy,
+            context=RoutingContext(
+                organization_id=api_key.organization_id,
+                estimated_prompt_tokens=est_input_tokens,
+            ),
+        )
+        selected = next(
+            (
+                cand
+                for cand in plan.ordered_candidates
+                if registry.get(cand.provider).capabilities.streaming
+            ),
+            None,
+        )
+        if selected is None:
+            await budget_service.release(handle=handle)
+            await session.commit()
+            raise ValidationError(
+                "No streaming-capable provider is available for the requested model.",
+                code="stream_not_supported",
+            )
+        provider_adapter = registry.get(selected.provider)
+        stream_req = provider_req.model_copy(update={"model": selected.model})
+
+        async def _sse_with_settle() -> AsyncIterator[str]:
+            final_usage: dict[str, object] | None = None
+            try:
+                async for frame in stream_as_openai_sse(
+                    provider_adapter.stream_chat_completion(stream_req),
+                    request_id=req_id,
+                ):
+                    if '"usage":' in frame:
+                        raw_obj = json.loads(frame.removeprefix("data: ").strip())
+                        usage_candidate = raw_obj.get("usage")
+                        if isinstance(usage_candidate, dict):
+                            final_usage = usage_candidate
+                    yield frame
+            except Exception:
+                await budget_service.release(handle=handle)
+                await session.commit()
+                raise
+            used_model_row = model_lookup.get((selected.provider, selected.model))
+            in_tok = (
+                int(str(final_usage["prompt_tokens"]))
+                if final_usage is not None and "prompt_tokens" in final_usage
+                else est_input_tokens
+            )
+            out_tok = (
+                int(str(final_usage["completion_tokens"]))
+                if final_usage is not None and "completion_tokens" in final_usage
+                else 0
+            )
+            p_entry = ModelPricingEntry(
+                provider=selected.provider,
+                model=selected.model,
+                input_cost_micro_usd_per_1k=(
+                    used_model_row.input_cost_micro_usd_per_1k if used_model_row else 0
+                ),
+                output_cost_micro_usd_per_1k=(
+                    used_model_row.output_cost_micro_usd_per_1k if used_model_row else 0
+                ),
+                version="catalog",
+                effective_from=api_key.created_at,
+            )
+            settled_cost = calculate_cost(
+                pricing=p_entry,
+                input_tokens=in_tok,
+                output_tokens=out_tok,
+            )
+            await budget_service.settle(
+                handle=handle, actual_micro_usd=settled_cost.estimated_cost_micro_usd
+            )
+            await session.commit()
+
+        return StreamingResponse(
+            _sse_with_settle(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+                "X-Request-Id": req_id,
+            },
+        )
 
     try:
         result = await gateway.execute_with_policy(
