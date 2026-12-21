@@ -103,6 +103,22 @@ DEFAULT_CATALOG: tuple[ProviderSeed, ...] = (
         ),
     ),
     ProviderSeed(
+        slug="anthropic",
+        display_name="Anthropic",
+        base_url="https://api.anthropic.com/v1",
+        is_local=False,
+        models=(
+            ModelSeed(
+                model_key="claude-3-5-haiku-latest",
+                display_name="Claude 3.5 Haiku",
+                context_window=200_000,
+                input_cost_micro_usd_per_1k=800,
+                output_cost_micro_usd_per_1k=4_000,
+                capabilities={"chat": True, "tools": True},
+            ),
+        ),
+    ),
+    ProviderSeed(
         slug="ollama",
         display_name="Ollama (Local)",
         base_url="http://localhost:11434",

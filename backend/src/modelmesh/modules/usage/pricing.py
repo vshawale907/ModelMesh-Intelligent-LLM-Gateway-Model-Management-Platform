@@ -100,6 +100,14 @@ DEFAULT_PRICING_CATALOG = PricingCatalog(
             effective_from=DEFAULT_PRICING_EFFECTIVE,
         ),
         ModelPricingEntry(
+            provider="anthropic",
+            model="claude-3-5-haiku-latest",
+            input_cost_micro_usd_per_1k=800,
+            output_cost_micro_usd_per_1k=4_000,
+            version="2026-01",
+            effective_from=DEFAULT_PRICING_EFFECTIVE,
+        ),
+        ModelPricingEntry(
             provider="ollama",
             model="llama3.2",
             input_cost_micro_usd_per_1k=0,
