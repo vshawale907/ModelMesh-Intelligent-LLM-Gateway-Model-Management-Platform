@@ -5,6 +5,7 @@ import { AppLayout } from "./app/Layout";
 import { LoadingState } from "./components/ui";
 import { ApiKeysPage } from "./features/api-keys/ApiKeysPage";
 import { LoginPage, RegisterPage } from "./features/auth/AuthPages";
+import { BenchmarksPage } from "./features/benchmarks/BenchmarksPage";
 import { BudgetsPage } from "./features/budgets/BudgetsPage";
 import { RequestDetailPage } from "./features/logs/RequestDetailPage";
 import { RequestsPage } from "./features/logs/RequestsPage";
@@ -60,6 +61,7 @@ export function App() {
               <Route path="/api-keys" element={<ApiKeysPage />} />
               <Route path="/budgets" element={<BudgetsPage />} />
               <Route path="/usage" element={<UsagePage />} />
+              <Route path="/benchmarks" element={<BenchmarksPage />} />
               <Route path="/requests" element={<RequestsPage />} />
               <Route path="/requests/:requestId" element={<RequestDetailPage />} />
               <Route path="/playground" element={<PlaygroundPage />} />

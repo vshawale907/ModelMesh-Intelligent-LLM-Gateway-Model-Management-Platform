@@ -278,4 +278,39 @@ export type UsageSummary = z.infer<typeof UsageSummarySchema>;
 export type UsageTimeseries = z.infer<typeof UsageTimeseriesSchema>;
 export type GatewayRequest = z.infer<typeof GatewayRequestSchema>;
 export type GatewayRequestDetail = z.infer<typeof GatewayRequestDetailSchema>;
+export const BenchmarkSuiteSchema = z.object({
+  id: z.string(),
+  organization_id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  prompts_json: z.array(z.record(z.unknown())),
+  created_at: z.string(),
+});
+
+export const BenchmarkSummarySchema = z.object({
+  provider: z.string(),
+  model: z.string(),
+  total_items: z.number(),
+  succeeded_items: z.number(),
+  error_rate: z.number(),
+  avg_latency_ms: z.number(),
+  p95_latency_ms: z.number(),
+  total_tokens: z.number(),
+  total_estimated_cost_micro_usd: z.number(),
+  avg_score: z.number(),
+  exact_match_accuracy: z.number().nullable(),
+});
+
+export const BenchmarkRunSchema = z.object({
+  id: z.string(),
+  suite_id: z.string(),
+  status: z.string(),
+  targets: z.array(FallbackTargetSchema),
+  started_at: z.string().nullable(),
+  completed_at: z.string().nullable(),
+  created_at: z.string(),
+  summaries: z.array(BenchmarkSummarySchema),
+});
+
 export type PlaygroundChatResponse = z.infer<typeof PlaygroundChatResponseSchema>;
+export type BenchmarkRun = z.infer<typeof BenchmarkRunSchema>;

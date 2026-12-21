@@ -10,6 +10,7 @@ import {
   LogOut,
   Menu,
   Play,
+  Scale,
   Server,
   Settings,
   Wallet,
@@ -26,6 +27,7 @@ const NAV_ITEMS = [
   { to: "/api-keys", label: "API Keys", icon: KeyRound },
   { to: "/budgets", label: "Budgets", icon: Wallet },
   { to: "/usage", label: "Usage Analytics", icon: BarChart3 },
+  { to: "/benchmarks", label: "Benchmarks", icon: Scale },
   { to: "/requests", label: "Request History", icon: Activity },
   { to: "/settings", label: "Org Settings", icon: Settings },
 ];
