@@ -8,6 +8,7 @@ import httpx
 
 from modelmesh.core.config import Settings
 from modelmesh.core.ssrf import validate_provider_base_url
+from modelmesh.providers.anthropic import AnthropicProvider
 from modelmesh.providers.base import BaseProvider, ProviderConfig
 from modelmesh.providers.exceptions import ProviderConfigurationError
 from modelmesh.providers.gemini import GeminiProvider
@@ -90,6 +91,23 @@ def build_default_provider_registry(
             ProviderConfig(
                 base_url=gemini_url,
                 api_key=settings.gemini_api_key,
+                timeout_seconds=settings.default_provider_timeout_seconds,
+                health_check_timeout_seconds=settings.health_check_timeout_seconds,
+            ),
+            client=http_client,
+        )
+    )
+
+    anthropic_url = validate_provider_base_url(
+        settings.anthropic_base_url,
+        allowed_hosts=settings.provider_allowed_hosts,
+        allow_private=settings.allow_private_provider_hosts,
+    )
+    registry.register(
+        AnthropicProvider(
+            ProviderConfig(
+                base_url=anthropic_url,
+                api_key=settings.anthropic_api_key,
                 timeout_seconds=settings.default_provider_timeout_seconds,
                 health_check_timeout_seconds=settings.health_check_timeout_seconds,
             ),

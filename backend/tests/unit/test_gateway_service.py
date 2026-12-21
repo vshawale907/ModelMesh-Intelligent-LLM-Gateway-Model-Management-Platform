@@ -95,7 +95,7 @@ async def test_build_default_provider_registry_loads_settings_securely(
 ) -> None:
     registry = build_default_provider_registry(test_settings)
     try:
-        assert registry.list_names() == ["gemini", "mock", "ollama", "openai"]
+        assert registry.list_names() == ["anthropic", "gemini", "mock", "ollama", "openai"]
         caps = registry.capabilities()
         assert caps["openai"].tools is True
         assert caps["gemini"].chat_completions is True
