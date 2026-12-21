@@ -17,12 +17,13 @@ ModelMesh solves this by centralizing provider communication, **deterministic po
 
 ## Key Features
 
-- **Unified Async Provider Layer (`providers/`)**: Zero-SDK `httpx.AsyncClient` adapters for **OpenAI**, **Google Gemini** (`x-goog-api-key` header auth), **Ollama**, and a deterministic **MockProvider** (`success`, `timeout`, `429`, `500`, `401`, `malformed`).
-- **Deterministic Routing & Resilience**: `explicit`, `auto`, `task_based`, `cost_aware`, `latency_aware`, and `health_aware` policies; capability, context-window, org-permission, `Decimal` budget, and breaker gates; configurable fallback chains; bounded exponential backoff + full jitter + `Retry-After`; per-`(provider, model)` `CLOSED → OPEN → HALF_OPEN` circuit breaker.
+- **Unified Async Provider Layer (`providers/`)**: Zero-SDK `httpx.AsyncClient` adapters for **OpenAI** (JSON + SSE streaming), **Anthropic** Messages API (`x-api-key`, JSON + SSE streaming), **Google Gemini** (`x-goog-api-key` header auth), **Ollama**, and a deterministic **MockProvider** (`success`, `timeout`, `429`, `500`, `401`, `malformed`, SSE streaming).
+- **Public OpenAI-Compatible Data Plane (`/v1`)**: `GET /v1/models` and `POST /v1/chat/completions` authenticated with Bearer `mm_live_*` API keys, supporting `Idempotency-Key` Redis deduplication, per-key `allowed_models`, RPM/TPM rate limiting, atomic budget reservation/settlement, and `stream: true` SSE responses.
+- **Deterministic Routing & Resilience**: `explicit`, `auto`, `task_based`, `cost_aware`, `latency_aware`, and `health_aware` policies; capability, context-window, org-permission, `Decimal` budget, and breaker gates; configurable fallback chains; bounded exponential backoff + full jitter + `Retry-After`; per-`(provider, model)` `CLOSED → OPEN → HALF_OPEN` circuit breaker (plus Redis Lua distributed breaker & EWMA health tracker modules).
 - **Security & Multi-Tenancy (OWASP API Top 10)**: Argon2id password hashing with dummy timing shield, password policy, Redis login throttling, JWT access/refresh rotation & JTI revocation, org-scoped RBAC (`viewer < developer < admin < owner`), HMAC-SHA256 hashed developer API keys (shown once, constant-time verify, rotation, expiration, revocation, per-key `allowed_models`), SSRF URL guard, recursive log redaction, HSTS/security headers.
 - **Request Control & Cost Governance**: Atomic multi-bucket Redis **Lua token bucket** limiter (org/user/API-key RPM & TPM), versioned `PricingCatalog` (zero hardcoded pricing in adapters), exact `Decimal` / integer `micro_usd` cost math, two-phase atomic budget reservation/settlement/release/reaper.
 - **Observability & Benchmarking**: Correlated OpenTelemetry spans (`gateway.request`, `routing.select`, `provider.attempt`, `db.*`, `redis.*`), bounded-cardinality Prometheus `/metrics`, alert rules, auto-provisioned Grafana dashboard, and deterministic benchmark evaluators (`exact_match`, `keyword_coverage`, `json_keys`, `regex`, `classification`).
-- **Admin Dashboard & Developer Playground (`frontend/`)**: 12 real React + TypeScript strict pages (Login, Register, Overview, Providers, Models, Routing, API Keys, Budgets, Usage Analytics, Request History, Request Detail, Developer Playground, Org Settings) connected strictly to real backend APIs — zero fake analytics.
+- **Admin Dashboard & Developer Playground (`frontend/`)**: 13 real React + TypeScript strict lazy-loaded pages (Login, Register, Overview, Providers, Models, Routing, API Keys, Budgets, Usage Analytics, Benchmarks, Request History, Request Detail, Developer Playground, Org Settings) connected strictly to real backend APIs — zero fake analytics.
 - **CI/CD & Containerization**: Non-root multi-stage Dockerfiles, dev & hardened prod Docker Compose, GitHub Actions CI (Ruff, MyPy, Alembic migrations, Pytest, Vitest, Vite build, Gitleaks secret scan, Docker builds).
 
 ---
@@ -47,6 +48,7 @@ flowchart LR
     Budget --> PG
     RL --> Redis[("Redis 7")]
     Adapters --> OpenAI["OpenAI"]
+    Adapters --> Anthropic["Anthropic"]
     Adapters --> Gemini["Google Gemini"]
     Adapters --> Ollama["Ollama (Local)"]
     Adapters --> Mock["Mock Provider"]
@@ -65,7 +67,7 @@ See [docs/architecture.md](docs/architecture.md) and [docs/database.md](docs/dat
 | --- | --- |
 | **Backend** | Python 3.12 (Docker/CI; `>=3.11,<3.14`), FastAPI, Pydantic v2, SQLAlchemy 2.x (async), PostgreSQL 16, Alembic, Redis 7, HTTPX, Argon2id, PyJWT |
 | **Quality** | Pytest, Ruff, strict MyPy, Vitest, React Testing Library, Gitleaks |
-| **Providers** | OpenAI, Google Gemini, Ollama, MockProvider |
+| **Providers** | OpenAI, Anthropic, Google Gemini, Ollama, MockProvider |
 | **Frontend** | React 19, TypeScript (strict), Vite, Tailwind CSS, React Router, TanStack Query, Zod, Recharts |
 | **Observability** | OpenTelemetry, Prometheus, Grafana |
 | **Infrastructure** | Docker, Docker Compose, GitHub Actions |

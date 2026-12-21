@@ -8,9 +8,13 @@ Honest status of every release gate — **do not claim production readiness for 
 - [x] Backend strict MyPy (`mypy src tests`) passes
 - [x] Backend unit, contract, API, auth/OWASP security, concurrency, routing, telemetry & benchmark tests pass
 - [x] Alembic migrations `0001` through `0006` generate clean PostgreSQL DDL offline
-- [x] Frontend strict TypeScript (`tsc --noEmit`), Vitest flows, and Vite production build verified *(see final report for exact status)*
+- [x] Frontend strict TypeScript (`tsc --noEmit`), route-level code splitting, Vitest flows/component tests, and Vite production build pass
+- [x] Public OpenAI-compatible `/v1/models` and `/v1/chat/completions` (JSON + SSE streaming + `Idempotency-Key`) implemented and API-tested
+- [x] Anthropic Messages API adapter (JSON + SSE streaming) implemented and contract-tested
+- [x] Organization-scoped Benchmarks REST API and React comparison page implemented and tested
+- [x] Atomic Redis Lua `RedisCircuitBreakerStore` and `RedisModelHealthTracker` implemented and unit-tested *(not yet wired as default in `GatewayService`)*
 - [ ] Live PostgreSQL 16 + Redis 7 integration tests & `upgrade -> downgrade -> upgrade` executed *(blocked locally because Docker Desktop daemon is stopped; configured to run automatically in GitHub Actions CI)*
-- [ ] Live cloud calls against real OpenAI / Gemini / Ollama endpoints verified with real credentials
+- [ ] Live cloud calls against real OpenAI / Gemini / Anthropic / Ollama endpoints verified with real credentials
 
 ## Security & Privacy
 - [x] Zero hardcoded API keys, JWT secrets, or DB passwords in repo (regex scan run)
@@ -20,7 +24,7 @@ Honest status of every release gate — **do not claim production readiness for 
 - [x] Per-key `allowed_models` permissions enforced
 - [x] Cross-org BOLA/IDOR returns `404` without leaking tenant existence
 - [x] SSRF validator blocks metadata/link-local/private IPs and disables unsafe redirects
-- [x] Gemini API key passed via `x-goog-api-key` header (never query string)
+- [x] Gemini API key passed via `x-goog-api-key` header (never query string); Anthropic key passed via `x-api-key` header
 - [x] `LOG_PROMPT_CONTENT=false` and `LOG_RESPONSE_CONTENT=false` enforced in production config validation
 - [x] Non-root multi-stage Dockerfiles (`backend/Dockerfile`, `frontend/Dockerfile`) with `no-new-privileges` & `read_only` root FS in `docker-compose.prod.yml`
 - [ ] External penetration test & TLS ingress verification (deployment environment responsibility)
