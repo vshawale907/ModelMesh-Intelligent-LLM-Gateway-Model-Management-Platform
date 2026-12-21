@@ -10,9 +10,21 @@ from pydantic import BaseModel, Field, field_validator
 ALLOWED_API_KEY_SCOPES = frozenset({"chat:completions", "models:read"})
 
 
+def _normalize_allowed_models(value: list[str] | None) -> list[str] | None:
+    if value is None:
+        return None
+    unique = sorted({model.strip() for model in value if model.strip()})
+    if not unique:
+        raise ValueError("allowed_models must be null (all models) or a non-empty list.")
+    if len(unique) > 64:
+        raise ValueError("allowed_models may contain at most 64 entries.")
+    return unique
+
+
 class ApiKeyCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     scopes: list[str] = Field(default_factory=lambda: ["chat:completions", "models:read"])
+    allowed_models: list[str] | None = None
     rate_limit_rpm_override: int | None = Field(default=None, ge=1, le=100_000)
     rate_limit_tpm_override: int | None = Field(default=None, ge=1, le=100_000_000)
     expires_at: datetime | None = None
@@ -28,10 +40,16 @@ class ApiKeyCreateRequest(BaseModel):
             raise ValueError(f"Unsupported API key scope(s): {sorted(invalid)}.")
         return unique
 
+    @field_validator("allowed_models")
+    @classmethod
+    def _validate_allowed_models(cls, value: list[str] | None) -> list[str] | None:
+        return _normalize_allowed_models(value)
+
 
 class ApiKeyUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=120)
     scopes: list[str] | None = None
+    allowed_models: list[str] | None = None
     rate_limit_rpm_override: int | None = Field(default=None, ge=1, le=100_000)
     rate_limit_tpm_override: int | None = Field(default=None, ge=1, le=100_000_000)
 
@@ -48,6 +66,11 @@ class ApiKeyUpdateRequest(BaseModel):
             raise ValueError(f"Unsupported API key scope(s): {sorted(invalid)}.")
         return unique
 
+    @field_validator("allowed_models")
+    @classmethod
+    def _validate_allowed_models(cls, value: list[str] | None) -> list[str] | None:
+        return _normalize_allowed_models(value)
+
 
 class ApiKeyResponse(BaseModel):
     """Public metadata view of an API key. Never contains hash or plaintext secret."""
@@ -58,6 +81,7 @@ class ApiKeyResponse(BaseModel):
     name: str
     masked_key: str
     scopes: list[str]
+    allowed_models: list[str] | None
     rate_limit_rpm_override: int | None
     rate_limit_tpm_override: int | None
     expires_at: datetime | None

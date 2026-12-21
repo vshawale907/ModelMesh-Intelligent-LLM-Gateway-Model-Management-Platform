@@ -46,6 +46,7 @@ class ApiKey(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     key_prefix: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
     key_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     scopes: Mapped[list[str]] = mapped_column(JSONB_TYPE, nullable=False, default=list)
+    allowed_models: Mapped[list[str] | None] = mapped_column(JSONB_TYPE, nullable=True)
     rate_limit_rpm_override: Mapped[int | None] = mapped_column(Integer, nullable=True)
     rate_limit_tpm_override: Mapped[int | None] = mapped_column(Integer, nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

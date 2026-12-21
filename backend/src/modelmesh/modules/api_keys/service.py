@@ -6,7 +6,12 @@ import uuid
 from datetime import UTC, datetime
 
 from modelmesh.core.config import Settings
-from modelmesh.core.exceptions import AuthenticationError, NotFoundError, ValidationError
+from modelmesh.core.exceptions import (
+    AuthenticationError,
+    AuthorizationError,
+    NotFoundError,
+    ValidationError,
+)
 from modelmesh.core.security import (
     extract_api_key_prefix,
     generate_api_key,
@@ -32,6 +37,7 @@ def _to_response(record: ApiKey) -> ApiKeyResponse:
         name=record.name,
         masked_key=mask_api_key_prefix(record.key_prefix),
         scopes=list(record.scopes),
+        allowed_models=list(record.allowed_models) if record.allowed_models is not None else None,
         rate_limit_rpm_override=record.rate_limit_rpm_override,
         rate_limit_tpm_override=record.rate_limit_tpm_override,
         expires_at=record.expires_at,
@@ -81,6 +87,7 @@ class ApiKeyService:
             key_prefix=generated.key_prefix,
             key_hash=generated.key_hash,
             scopes=payload.scopes,
+            allowed_models=payload.allowed_models,
             rate_limit_rpm_override=payload.rate_limit_rpm_override,
             rate_limit_tpm_override=payload.rate_limit_tpm_override,
             expires_at=payload.expires_at,
@@ -96,6 +103,7 @@ class ApiKeyService:
                 "name": record.name,
                 "masked_key": mask_api_key_prefix(record.key_prefix),
                 "scopes": list(record.scopes),
+                "allowed_models": record.allowed_models,
             },
         )
         return _to_created_response(record, generated.plaintext_key)
@@ -124,6 +132,11 @@ class ApiKeyService:
         if payload.scopes is not None:
             record.scopes = list(payload.scopes)
             changes["scopes"] = list(record.scopes)
+        if "allowed_models" in payload.model_fields_set:
+            record.allowed_models = (
+                list(payload.allowed_models) if payload.allowed_models is not None else None
+            )
+            changes["allowed_models"] = record.allowed_models
         if payload.rate_limit_rpm_override is not None:
             record.rate_limit_rpm_override = payload.rate_limit_rpm_override
             changes["rate_limit_rpm_override"] = payload.rate_limit_rpm_override
@@ -169,6 +182,9 @@ class ApiKeyService:
             key_prefix=generated.key_prefix,
             key_hash=generated.key_hash,
             scopes=list(old_record.scopes),
+            allowed_models=(
+                list(old_record.allowed_models) if old_record.allowed_models is not None else None
+            ),
             rate_limit_rpm_override=old_record.rate_limit_rpm_override,
             rate_limit_tpm_override=old_record.rate_limit_tpm_override,
             expires_at=old_record.expires_at,
@@ -238,3 +254,15 @@ class ApiKeyService:
 
         record.last_used_at = now
         return record
+
+    @staticmethod
+    def assert_model_allowed(record: ApiKey, model: str) -> None:
+        """Enforce per-key model allowlist when configured (None permits all org models)."""
+        if record.allowed_models is None:
+            return
+        normalized = model.strip()
+        if normalized not in record.allowed_models:
+            raise AuthorizationError(
+                f"This API key is not permitted to access model '{normalized}'.",
+                code="model_not_permitted",
+            )
