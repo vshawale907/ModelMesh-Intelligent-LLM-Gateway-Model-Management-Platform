@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import time
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
@@ -19,6 +21,7 @@ from modelmesh.providers.schemas import (
     ProviderHealth,
     ProviderRequest,
     ProviderResponse,
+    ProviderStreamChunk,
     TokenUsage,
 )
 
@@ -32,7 +35,7 @@ class OllamaProvider(BaseProvider):
         system_messages=True,
         json_mode=True,
         tools=False,
-        streaming=False,
+        streaming=True,
         usage_reporting=True,
     )
 
@@ -135,6 +138,80 @@ class OllamaProvider(BaseProvider):
             response=response,
             latency_ms=latency_ms,
         )
+
+    async def stream_chat_completion(
+        self, request: ProviderRequest
+    ) -> AsyncIterator[ProviderStreamChunk]:
+        """Stream Ollama /api/chat NDJSON lines as normalized ProviderStreamChunks."""
+        payload = self._build_payload(request)
+        payload["stream"] = True
+        timeout = request.timeout_seconds or self._config.timeout_seconds
+        url = f"{self._base_url}/api/chat"
+
+        try:
+            async with self._client.stream("POST", url, json=payload, timeout=timeout) as response:
+                if response.status_code >= 400:
+                    await response.aread()
+                    raise map_http_error(provider=self.name, model=request.model, response=response)
+
+                async for line in response.aiter_lines():
+                    stripped = line.strip()
+                    if not stripped:
+                        continue
+                    try:
+                        event = json.loads(stripped)
+                    except json.JSONDecodeError as exc:
+                        raise ProviderResponseError(
+                            "Ollama stream emitted invalid JSON.",
+                            provider=self.name,
+                            model=request.model,
+                            upstream_status=response.status_code,
+                        ) from exc
+                    if not isinstance(event, dict):
+                        continue
+                    message = event.get("message")
+                    delta_text = (
+                        message["content"]
+                        if isinstance(message, dict) and isinstance(message.get("content"), str)
+                        else ""
+                    )
+                    done = bool(event.get("done"))
+                    done_reason = event.get("done_reason")
+                    finish_reason = (
+                        done_reason
+                        if done and isinstance(done_reason, str)
+                        else ("stop" if done else None)
+                    )
+                    usage: TokenUsage | None = None
+                    prompt_raw = event.get("prompt_eval_count")
+                    eval_raw = event.get("eval_count")
+                    if (
+                        isinstance(prompt_raw, int)
+                        and isinstance(eval_raw, int)
+                        and prompt_raw >= 0
+                        and eval_raw >= 0
+                    ):
+                        usage = TokenUsage(
+                            prompt_tokens=prompt_raw,
+                            completion_tokens=eval_raw,
+                            total_tokens=prompt_raw + eval_raw,
+                        )
+                    model_raw = event.get("model")
+                    resolved_model = (
+                        model_raw if isinstance(model_raw, str) and model_raw else request.model
+                    )
+                    if delta_text or finish_reason is not None or usage is not None:
+                        yield ProviderStreamChunk(
+                            provider=self.name,
+                            model=resolved_model,
+                            delta_content=delta_text,
+                            finish_reason=finish_reason,
+                            usage=usage,
+                        )
+                    if done:
+                        break
+        except httpx.HTTPError as exc:
+            raise map_transport_error(provider=self.name, model=request.model, exc=exc) from exc
 
     async def health_check(self) -> ProviderHealth:
         start = time.perf_counter()
