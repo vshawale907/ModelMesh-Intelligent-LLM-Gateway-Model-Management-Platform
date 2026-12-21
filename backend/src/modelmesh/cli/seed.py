@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from modelmesh.core.config import get_settings
 from modelmesh.core.logging import configure_logging
+from modelmesh.db import models as _orm_models  # noqa: F401  # Register all SQLAlchemy mappers.
 from modelmesh.db.session import DatabaseManager
 from modelmesh.modules.catalog.models import Model, Provider
 
