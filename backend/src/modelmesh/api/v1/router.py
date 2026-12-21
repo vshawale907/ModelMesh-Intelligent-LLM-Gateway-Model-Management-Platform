@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from modelmesh.api.v1.api_keys import router as api_keys_router
 from modelmesh.api.v1.audit import router as audit_router
 from modelmesh.api.v1.auth import router as auth_router
+from modelmesh.api.v1.benchmarks import router as benchmarks_router
 from modelmesh.api.v1.budgets import router as budgets_router
 from modelmesh.api.v1.catalog import router as catalog_router
 from modelmesh.api.v1.health import router as health_router
@@ -28,3 +29,4 @@ api_v1_router.include_router(budgets_router)
 api_v1_router.include_router(usage_router)
 api_v1_router.include_router(logs_router)
 api_v1_router.include_router(playground_router)
+api_v1_router.include_router(benchmarks_router)
