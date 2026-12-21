@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (Lint, Typecheck, Migrations, Tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: modelmesh_test
+          POSTGRES_USER: modelmesh
+          POSTGRES_PASSWORD: ci-test-password-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U modelmesh -d modelmesh_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+    env:
+      APP_ENV: testing
+      DATABASE_URL: postgresql+asyncpg://modelmesh:ci-test-password-only@localhost:5432/modelmesh_test
+      REDIS_URL: redis://localhost:6379/0
+      JWT_SECRET_KEY: ci-only-jwt-secret-key-at-least-32-chars-long
+      API_KEY_HMAC_SECRET: ci-only-hmac-secret-key-at-least-32-chars-long
+      ENABLE_MOCK_PROVIDER: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          pip install pip-audit
+      - name: Ruff format check
+        run: ruff format --check src tests alembic
+      - name: Ruff lint
+        run: ruff check src tests alembic
+      - name: MyPy strict type check
+        run: mypy src tests
+      - name: Verify Alembic upgrade / downgrade / upgrade
+        run: |
+          alembic upgrade head
+          alembic downgrade base
+          alembic upgrade head
+      - name: Verify idempotent catalog seed
+        run: |
+          python -m modelmesh.cli.seed
+          python -m modelmesh.cli.seed
+      - name: Run full Pytest suite (unit, contract, api, security, concurrency, integration)
+        run: pytest -v --cov=modelmesh --cov-report=term-missing
+      - name: Dependency vulnerability scan (informational)
+        continue-on-error: true
+        run: pip-audit
+
+  frontend:
+    name: Frontend (Typecheck, Tests, Build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: TypeScript strict type check
+        run: npm run typecheck
+      - name: Run Vitest component & user-flow tests
+        run: npm test
+      - name: Production Vite build
+        run: npm run build
+      - name: Dependency audit (high+ advisory)
+        continue-on-error: true
+        run: npm audit --audit-level=high
+
+  secret-scan:
+    name: Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
