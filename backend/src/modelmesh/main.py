@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from modelmesh import __version__
 from modelmesh.api.errors import register_exception_handlers
 from modelmesh.api.middleware import RequestIDMiddleware, SecurityHeadersMiddleware
+from modelmesh.api.v1.chat import router as gateway_v1_router
 from modelmesh.api.v1.health import router as health_router
 from modelmesh.api.v1.metrics import router as metrics_router
 from modelmesh.api.v1.router import api_v1_router
@@ -102,9 +103,10 @@ def create_app(
 
     register_exception_handlers(app)
 
-    # Root health probes match Kubernetes/Compose conventions; /api/v1 hosts versioned routes.
+    # Root health probes match Kubernetes/Compose conventions; /v1 hosts gateway; /api/v1 mgmt.
     app.include_router(health_router)
     app.include_router(metrics_router)
+    app.include_router(gateway_v1_router)
     app.include_router(api_v1_router, prefix=resolved_settings.api_v1_prefix)
 
     return app
