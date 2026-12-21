@@ -6,7 +6,16 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Integer, func
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from modelmesh.db.base import Base, UUIDPrimaryKeyMixin
@@ -61,6 +70,15 @@ class UsageRecord(UUIDPrimaryKeyMixin, Base):
     completion_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
     total_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
     cost_micro_usd: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    actual_billed_micro_usd: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    pricing_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    provider_attempt_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("provider_attempts.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    provider_slug: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    model_key: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    request_duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

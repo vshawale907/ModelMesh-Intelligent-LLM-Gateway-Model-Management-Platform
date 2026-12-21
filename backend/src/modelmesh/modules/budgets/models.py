@@ -18,7 +18,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from modelmesh.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+from modelmesh.db.base import Base, CreatedAtMixin, TimestampMixin, UUIDPrimaryKeyMixin
 
 if TYPE_CHECKING:
     from modelmesh.modules.auth.models import User
@@ -61,3 +61,38 @@ class Budget(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     organization: Mapped[Organization] = relationship(back_populates="budgets")
     user: Mapped[User | None] = relationship(back_populates="budgets")
+    reservations: Mapped[list[BudgetReservation]] = relationship(
+        back_populates="budget",
+        cascade="all, delete-orphan",
+    )
+
+
+class BudgetReservation(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+    """Two-phase reservation holding estimated spend while an LLM call executes."""
+
+    __tablename__ = "budget_reservations"
+    __table_args__ = (
+        CheckConstraint("reserved_micro_usd >= 0", name="reserved_non_negative"),
+        CheckConstraint(
+            "actual_micro_usd IS NULL OR actual_micro_usd >= 0",
+            name="actual_non_negative",
+        ),
+        CheckConstraint(
+            "status IN ('reserved', 'settled', 'released', 'expired')",
+            name="status_valid",
+        ),
+        Index("ix_budget_reservations_status_expires_at", "status", "expires_at"),
+        Index("ix_budget_reservations_request_id", "request_id"),
+    )
+
+    budget_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("budgets.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    request_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    reserved_micro_usd: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    actual_micro_usd: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="reserved")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    budget: Mapped[Budget] = relationship(back_populates="reservations")
