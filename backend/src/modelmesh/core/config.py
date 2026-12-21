@@ -145,14 +145,52 @@ class Settings(BaseSettings):
         alias="HEALTH_CHECK_TIMEOUT_SECONDS",
     )
 
-    @field_validator("cors_allowed_origins", mode="before")
+    # --- LLM Providers (Server-side only; NEVER expose to frontend) ---
+    openai_api_key: SecretStr | None = Field(default=None, alias="OPENAI_API_KEY")
+    openai_base_url: str = Field(
+        default="https://api.openai.com/v1",
+        alias="OPENAI_BASE_URL",
+    )
+    gemini_api_key: SecretStr | None = Field(default=None, alias="GEMINI_API_KEY")
+    gemini_base_url: str = Field(
+        default="https://generativelanguage.googleapis.com/v1beta",
+        alias="GEMINI_BASE_URL",
+    )
+    ollama_base_url: str = Field(
+        default="http://localhost:11434",
+        alias="OLLAMA_BASE_URL",
+    )
+    enable_mock_provider: bool = Field(default=True, alias="ENABLE_MOCK_PROVIDER")
+    default_provider_timeout_seconds: float = Field(
+        default=30.0,
+        gt=0,
+        le=300.0,
+        alias="DEFAULT_PROVIDER_TIMEOUT_SECONDS",
+    )
+    provider_allowed_hosts: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["localhost", "127.0.0.1", "ollama"],
+        alias="PROVIDER_ALLOWED_HOSTS",
+    )
+    allow_private_provider_hosts: bool = Field(
+        default=False,
+        alias="ALLOW_PRIVATE_PROVIDER_HOSTS",
+    )
+
+    @field_validator("cors_allowed_origins", "provider_allowed_hosts", mode="before")
     @classmethod
-    def _parse_cors_origins(cls, value: object) -> list[str]:
+    def _parse_csv_list(cls, value: object) -> list[str]:
         if isinstance(value, str):
-            return [origin.strip() for origin in value.split(",") if origin.strip()]
+            return [item.strip() for item in value.split(",") if item.strip()]
         if isinstance(value, list):
             return [str(item).strip() for item in value if str(item).strip()]
-        raise ValueError("CORS_ALLOWED_ORIGINS must be a comma-separated string or list.")
+        raise ValueError("Value must be a comma-separated string or list.")
+
+    @field_validator("openai_api_key", "gemini_api_key", mode="before")
+    @classmethod
+    def _empty_secret_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @field_validator("log_level")
     @classmethod
