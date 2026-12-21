@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -179,6 +179,10 @@ class Settings(BaseSettings):
     allow_private_provider_hosts: bool = Field(
         default=False,
         alias="ALLOW_PRIVATE_PROVIDER_HOSTS",
+    )
+    distributed_resilience_backend: Literal["memory", "redis"] = Field(
+        default="memory",
+        alias="DISTRIBUTED_RESILIENCE_BACKEND",
     )
 
     @field_validator("cors_allowed_origins", "provider_allowed_hosts", mode="before")
