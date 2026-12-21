@@ -156,6 +156,11 @@ class Settings(BaseSettings):
         default="https://generativelanguage.googleapis.com/v1beta",
         alias="GEMINI_BASE_URL",
     )
+    anthropic_api_key: SecretStr | None = Field(default=None, alias="ANTHROPIC_API_KEY")
+    anthropic_base_url: str = Field(
+        default="https://api.anthropic.com/v1",
+        alias="ANTHROPIC_BASE_URL",
+    )
     ollama_base_url: str = Field(
         default="http://localhost:11434",
         alias="OLLAMA_BASE_URL",
@@ -185,7 +190,7 @@ class Settings(BaseSettings):
             return [str(item).strip() for item in value if str(item).strip()]
         raise ValueError("Value must be a comma-separated string or list.")
 
-    @field_validator("openai_api_key", "gemini_api_key", mode="before")
+    @field_validator("openai_api_key", "gemini_api_key", "anthropic_api_key", mode="before")
     @classmethod
     def _empty_secret_to_none(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
