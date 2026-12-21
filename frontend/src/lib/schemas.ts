@@ -53,7 +53,7 @@ export const ProviderSchema = z.object({
   healthy: z.boolean(),
   health_detail: z.string(),
   latency_ms: z.number(),
-  capabilities: z.record(z.boolean()),
+  capabilities: z.record(z.string(), z.boolean()),
 });
 
 export const ModelSchema = z.object({
@@ -65,7 +65,7 @@ export const ModelSchema = z.object({
   context_window: z.number(),
   input_cost_micro_usd_per_1k: z.number(),
   output_cost_micro_usd_per_1k: z.number(),
-  capabilities: z.record(z.unknown()),
+  capabilities: z.record(z.string(), z.unknown()),
   is_enabled: z.boolean(),
 });
 
@@ -204,7 +204,7 @@ export const GatewayRequestSchema = z.object({
   completion_tokens: z.number(),
   cost_micro_usd: z.number(),
   error_code: z.string().nullable(),
-  metadata_redacted: z.record(z.unknown()),
+  metadata_redacted: z.record(z.string(), z.unknown()),
   created_at: z.string(),
 });
 
@@ -229,7 +229,7 @@ export const AuditLogListSchema = z.object({
       resource_type: z.string(),
       resource_id: z.string(),
       ip_address: z.string().nullable(),
-      diff_redacted: z.record(z.unknown()),
+      diff_redacted: z.record(z.string(), z.unknown()),
       created_at: z.string(),
     }),
   ),
@@ -283,7 +283,7 @@ export const BenchmarkSuiteSchema = z.object({
   organization_id: z.string(),
   name: z.string(),
   description: z.string(),
-  prompts_json: z.array(z.record(z.unknown())),
+  prompts_json: z.array(z.record(z.string(), z.unknown())),
   created_at: z.string(),
 });
 
