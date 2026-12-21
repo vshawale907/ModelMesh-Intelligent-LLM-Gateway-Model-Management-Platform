@@ -14,8 +14,12 @@ EXPECTED_TABLES = {
     "models",
     "budgets",
     "budget_reservations",
+    "benchmark_suites",
+    "benchmark_runs",
+    "benchmark_results",
     "gateway_requests",
     "provider_attempts",
+    "routing_policies",
     "usage_ledger",
     "audit_logs",
 }
@@ -25,6 +29,9 @@ def test_all_phase1_models_registered_in_metadata() -> None:
     assert set(orm_models.__all__) == {
         "ApiKey",
         "AuditLog",
+        "BenchmarkResult",
+        "BenchmarkRun",
+        "BenchmarkSuite",
         "Budget",
         "BudgetReservation",
         "Model",
@@ -33,6 +40,7 @@ def test_all_phase1_models_registered_in_metadata() -> None:
         "Provider",
         "Request",
         "RequestAttempt",
+        "RoutingPolicyRecord",
         "UsageRecord",
         "User",
     }
