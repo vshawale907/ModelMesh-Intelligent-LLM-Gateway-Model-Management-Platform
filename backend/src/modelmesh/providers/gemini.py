@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import time
+from collections.abc import AsyncIterator
 from typing import Any
 from urllib.parse import quote
 
@@ -23,6 +25,7 @@ from modelmesh.providers.schemas import (
     ProviderHealth,
     ProviderRequest,
     ProviderResponse,
+    ProviderStreamChunk,
     TokenUsage,
 )
 
@@ -36,7 +39,7 @@ class GeminiProvider(BaseProvider):
         system_messages=True,
         json_mode=True,
         tools=False,
-        streaming=False,
+        streaming=True,
         usage_reporting=True,
     )
 
@@ -216,6 +219,75 @@ class GeminiProvider(BaseProvider):
             response=response,
             latency_ms=latency_ms,
         )
+
+    async def stream_chat_completion(
+        self, request: ProviderRequest
+    ) -> AsyncIterator[ProviderStreamChunk]:
+        """Stream Gemini :streamGenerateContent?alt=sse events using header auth."""
+        headers = self._build_headers(request.model)
+        payload = self._build_payload(request)
+        timeout = request.timeout_seconds or self._config.timeout_seconds
+        safe_model = quote(request.model, safe=".-_:")
+        url = f"{self._base_url}/models/{safe_model}:streamGenerateContent?alt=sse"
+
+        try:
+            async with self._client.stream(
+                "POST", url, headers=headers, json=payload, timeout=timeout
+            ) as response:
+                if response.status_code >= 400:
+                    await response.aread()
+                    raise map_http_error(provider=self.name, model=request.model, response=response)
+
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    data_str = line[5:].strip()
+                    if not data_str:
+                        continue
+                    try:
+                        event = json.loads(data_str)
+                    except json.JSONDecodeError as exc:
+                        raise ProviderResponseError(
+                            "Gemini SSE stream emitted invalid JSON.",
+                            provider=self.name,
+                            model=request.model,
+                            upstream_status=response.status_code,
+                        ) from exc
+                    if not isinstance(event, dict):
+                        continue
+                    delta_text = ""
+                    finish_reason: str | None = None
+                    candidates = event.get("candidates")
+                    first = candidates[0] if isinstance(candidates, list) and candidates else None
+                    if isinstance(first, dict):
+                        content_obj = first.get("content")
+                        parts = content_obj.get("parts") if isinstance(content_obj, dict) else None
+                        if isinstance(parts, list):
+                            delta_text = "".join(
+                                p["text"]
+                                for p in parts
+                                if isinstance(p, dict) and isinstance(p.get("text"), str)
+                            )
+                        finish_raw = first.get("finishReason")
+                        finish_reason = finish_raw.lower() if isinstance(finish_raw, str) else None
+                    usage = self._parse_usage(event.get("usageMetadata"))
+                    model_version = event.get("modelVersion")
+                    resolved_model = (
+                        model_version
+                        if isinstance(model_version, str) and model_version
+                        else request.model
+                    )
+                    if delta_text or finish_reason is not None or usage is not None:
+                        yield ProviderStreamChunk(
+                            provider=self.name,
+                            model=resolved_model,
+                            delta_content=delta_text,
+                            finish_reason=finish_reason,
+                            usage=usage,
+                            upstream_request_id=response.headers.get("x-request-id"),
+                        )
+        except httpx.HTTPError as exc:
+            raise map_transport_error(provider=self.name, model=request.model, exc=exc) from exc
 
     async def health_check(self) -> ProviderHealth:
         start = time.perf_counter()
