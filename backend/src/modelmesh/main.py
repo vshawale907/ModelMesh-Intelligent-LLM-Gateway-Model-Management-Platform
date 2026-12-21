@@ -20,8 +20,11 @@ from modelmesh.core.config import Settings, get_settings
 from modelmesh.core.logging import configure_logging
 from modelmesh.db.session import DatabaseManager
 from modelmesh.modules.resilience.circuit_breaker import CircuitBreakerRegistry
+from modelmesh.modules.resilience.coordinator import ResilienceCoordinator
 from modelmesh.modules.resilience.metrics import RoutingMetricsRecorder
+from modelmesh.modules.resilience.redis_circuit_breaker import RedisCircuitBreakerStore
 from modelmesh.modules.routing.health import ModelHealthTracker
+from modelmesh.modules.routing.redis_health import RedisModelHealthTracker
 from modelmesh.providers.registry import ProviderRegistry, build_default_provider_registry
 from modelmesh.redis.client import RedisManager
 
@@ -60,6 +63,20 @@ def create_app(
         )
         if owns_redis:
             await resolved_redis.connect()
+        if resolved_settings.distributed_resilience_backend == "redis":
+            _app.state.resilience_coordinator = ResilienceCoordinator(
+                memory_breakers=_app.state.circuit_breakers,
+                memory_health=_app.state.health_tracker,
+                redis_breakers=RedisCircuitBreakerStore(
+                    resolved_redis.client,
+                    resolved_redis.keys,
+                ),
+                redis_health=RedisModelHealthTracker(
+                    resolved_redis.client,
+                    resolved_redis.keys,
+                ),
+            )
+            logger.info("Distributed Redis resilience backend enabled")
         try:
             yield
         finally:
@@ -88,6 +105,10 @@ def create_app(
     app.state.provider_registry = resolved_providers
     app.state.circuit_breakers = CircuitBreakerRegistry()
     app.state.health_tracker = ModelHealthTracker()
+    app.state.resilience_coordinator = ResilienceCoordinator(
+        memory_breakers=app.state.circuit_breakers,
+        memory_health=app.state.health_tracker,
+    )
     app.state.routing_metrics = RoutingMetricsRecorder()
 
     app.add_middleware(

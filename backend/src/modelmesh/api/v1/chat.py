@@ -43,6 +43,7 @@ from modelmesh.modules.gateway.service import AllProvidersFailedError, GatewaySe
 from modelmesh.modules.gateway.streaming import stream_as_openai_sse
 from modelmesh.modules.rate_limit.limiter import RateLimiterService, RedisTokenBucketBackend
 from modelmesh.modules.resilience.circuit_breaker import CircuitBreakerRegistry
+from modelmesh.modules.resilience.coordinator import ResilienceCoordinator
 from modelmesh.modules.resilience.metrics import RoutingMetricsRecorder
 from modelmesh.modules.routing.engine import RoutingEngine
 from modelmesh.modules.routing.health import ModelHealthTracker
@@ -231,6 +232,7 @@ async def create_chat_completion(
     registry = cast(ProviderRegistry, http_request.app.state.provider_registry)
     breakers = cast(CircuitBreakerRegistry, http_request.app.state.circuit_breakers)
     health_tracker = cast(ModelHealthTracker, http_request.app.state.health_tracker)
+    resilience = cast(ResilienceCoordinator, http_request.app.state.resilience_coordinator)
     metrics = cast(RoutingMetricsRecorder, http_request.app.state.routing_metrics)
     engine = RoutingEngine(
         candidates,
@@ -243,6 +245,7 @@ async def create_chat_completion(
         routing_engine=engine,
         circuit_breakers=breakers,
         health_tracker=health_tracker,
+        resilience_coordinator=resilience,
         metrics=metrics,
     )
     policy = (

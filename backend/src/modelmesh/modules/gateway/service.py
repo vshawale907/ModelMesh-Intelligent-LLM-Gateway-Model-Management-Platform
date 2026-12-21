@@ -16,6 +16,7 @@ from modelmesh.core.telemetry import (
     record_provider_attempt,
 )
 from modelmesh.modules.resilience.circuit_breaker import CircuitBreakerRegistry
+from modelmesh.modules.resilience.coordinator import ResilienceCoordinator
 from modelmesh.modules.resilience.metrics import (
     AttemptOutcome,
     AttemptRecord,
@@ -96,6 +97,7 @@ class GatewayService:
         routing_engine: RoutingEngine | None = None,
         circuit_breakers: CircuitBreakerRegistry | None = None,
         health_tracker: ModelHealthTracker | None = None,
+        resilience_coordinator: ResilienceCoordinator | None = None,
         metrics: RoutingMetricsRecorder | None = None,
         sleep_fn: SleepFn = asyncio.sleep,
         rng: random.Random | None = None,
@@ -104,6 +106,10 @@ class GatewayService:
         self._routing = routing_engine
         self._breakers = circuit_breakers or CircuitBreakerRegistry()
         self._health = health_tracker or ModelHealthTracker()
+        self._resilience = resilience_coordinator or ResilienceCoordinator(
+            memory_breakers=self._breakers,
+            memory_health=self._health,
+        )
         self._metrics = metrics or RoutingMetricsRecorder()
         self._sleep = sleep_fn
         self._rng = rng
@@ -219,7 +225,9 @@ class GatewayService:
                         last_failure_category = "deadline_exceeded"
                         break
 
-                    if not self._breakers.allow_request(candidate.provider, candidate.model):
+                    if not await self._resilience.allow_request(
+                        candidate.provider, candidate.model
+                    ):
                         record_provider_attempt(
                             provider=candidate.provider,
                             model=candidate.model,
@@ -276,12 +284,11 @@ class GatewayService:
                                 error_class=category,
                             )
 
-                            self._breakers.record_failure(
+                            await self._resilience.record_failure(
                                 candidate.provider,
                                 candidate.model,
                                 retryable=exc.retryable,
                             )
-                            self._health.record_failure(candidate.provider, candidate.model)
                             attempts.append(
                                 AttemptRecord(
                                     attempt_number=len(attempts) + 1,
@@ -320,8 +327,7 @@ class GatewayService:
                             outcome="success",
                             duration_seconds=attempt_ms / 1000.0,
                         )
-                        self._breakers.record_success(candidate.provider, candidate.model)
-                        self._health.record_success(
+                        await self._resilience.record_success(
                             candidate.provider,
                             candidate.model,
                             latency_ms=attempt_ms,
