@@ -1,22 +1,61 @@
 # ModelMesh – Intelligent LLM Gateway & Model Management Platform
 
-> **Status: Phase 0 (Foundation & Architecture Complete)**  
-> Application code, containers, CI workflows, and tests are intentionally not implemented yet. Follow the phase-wise plan in [docs/roadmap.md](docs/roadmap.md).
+ModelMesh is a portfolio-grade, centralized LLM gateway and model management platform built as a **modular monolith** with FastAPI, PostgreSQL, Redis, SQLAlchemy 2.x, Alembic, React + TypeScript, OpenTelemetry, Prometheus, and Grafana.
 
-ModelMesh is a portfolio-grade, centralized LLM gateway and model management platform built as a **modular monolith**. It gives multiple applications and developer teams a single, unified, secure API to route requests across LLM providers with resilience, governance, cost accounting, benchmarking, and full observability.
+> **Status: Public Release Candidate (`v1.0.0-rc`)**  
+> Check [docs/release-checklist.md](docs/release-checklist.md) and [docs/architecture-review.md](docs/architecture-review.md) for the exact, honest verification status and remaining technical debt.
 
 ---
 
-## Core Capabilities (Planned)
+## Problem Statement
 
-- **Unified LLM API**: Single OpenAI-compatible inference surface (`/v1/chat/completions`, `/v1/models`) backed by a normalized async provider abstraction.
-- **Multi-Provider Support**: Google Gemini, OpenAI, local Ollama, deterministic Mock provider (for fault/contract testing), and Anthropic (optional later phase).
-- **Intelligent Routing & Resilience**: Priority, weighted, cost-optimized, and latency-aware routing policies; retries with exponential backoff + jitter; circuit breakers; automatic fallback chains.
-- **Identity, Multi-Tenancy & Security**: Users, organizations, org-scoped RBAC, hashed developer API keys (prefix + HMAC-SHA256), SSRF protection on provider URLs, strict secret handling.
-- **Traffic Control & Cost Governance**: Redis atomic rate limiting (RPM/TPM), `Decimal`-precision token/cost tracking, pre-flight budget reservations and post-flight reconciliation for users and organizations.
-- **Auditability & Observability**: Request and per-attempt provider logging (with prompt/response redaction defaults), OpenTelemetry traces, Prometheus metrics, and provisioned Grafana dashboards.
-- **Benchmarking & Evaluation**: Repeatable prompt suites, latency/error/cost comparisons across models, and evaluation runs.
-- **Administration Dashboard**: React + TypeScript + Vite + Tailwind + TanStack Query + Zod + Recharts console.
+Modern teams integrating multiple LLM providers (OpenAI, Google Gemini, local Ollama) quickly run into scattered API keys, vendor lock-in, inconsistent timeouts and error handling, runaway token spend, missing fallback resilience, and zero unified observability.
+
+ModelMesh solves this by centralizing provider communication, **deterministic policy-driven routing**, **resilience** (retries with jitter, circuit breakers, automatic fallback), **multi-tenant security**, **rate limiting**, **atomic budget enforcement**, **observability**, and **deterministic benchmarking** behind one clean architecture.
+
+---
+
+## Key Features
+
+- **Unified Async Provider Layer (`providers/`)**: Zero-SDK `httpx.AsyncClient` adapters for **OpenAI**, **Google Gemini** (`x-goog-api-key` header auth), **Ollama**, and a deterministic **MockProvider** (`success`, `timeout`, `429`, `500`, `401`, `malformed`).
+- **Deterministic Routing & Resilience**: `explicit`, `auto`, `task_based`, `cost_aware`, `latency_aware`, and `health_aware` policies; capability, context-window, org-permission, `Decimal` budget, and breaker gates; configurable fallback chains; bounded exponential backoff + full jitter + `Retry-After`; per-`(provider, model)` `CLOSED → OPEN → HALF_OPEN` circuit breaker.
+- **Security & Multi-Tenancy (OWASP API Top 10)**: Argon2id password hashing with dummy timing shield, password policy, Redis login throttling, JWT access/refresh rotation & JTI revocation, org-scoped RBAC (`viewer < developer < admin < owner`), HMAC-SHA256 hashed developer API keys (shown once, constant-time verify, rotation, expiration, revocation, per-key `allowed_models`), SSRF URL guard, recursive log redaction, HSTS/security headers.
+- **Request Control & Cost Governance**: Atomic multi-bucket Redis **Lua token bucket** limiter (org/user/API-key RPM & TPM), versioned `PricingCatalog` (zero hardcoded pricing in adapters), exact `Decimal` / integer `micro_usd` cost math, two-phase atomic budget reservation/settlement/release/reaper.
+- **Observability & Benchmarking**: Correlated OpenTelemetry spans (`gateway.request`, `routing.select`, `provider.attempt`, `db.*`, `redis.*`), bounded-cardinality Prometheus `/metrics`, alert rules, auto-provisioned Grafana dashboard, and deterministic benchmark evaluators (`exact_match`, `keyword_coverage`, `json_keys`, `regex`, `classification`).
+- **Admin Dashboard & Developer Playground (`frontend/`)**: 12 real React + TypeScript strict pages (Login, Register, Overview, Providers, Models, Routing, API Keys, Budgets, Usage Analytics, Request History, Request Detail, Developer Playground, Org Settings) connected strictly to real backend APIs — zero fake analytics.
+- **CI/CD & Containerization**: Non-root multi-stage Dockerfiles, dev & hardened prod Docker Compose, GitHub Actions CI (Ruff, MyPy, Alembic migrations, Pytest, Vitest, Vite build, Gitleaks secret scan, Docker builds).
+
+---
+
+## Architecture Diagram
+
+```mermaid
+flowchart LR
+    UI["React + TS Admin Dashboard"] -->|"JWT Bearer"| API["FastAPI Modular Monolith"]
+    Apps["Developer Apps"] -->|"Bearer mm_live_..."| API
+
+    subgraph Core["ModelMesh Backend"]
+        API --> Auth["Auth / RBAC / API Keys"]
+        API --> RL["Redis Lua Token Bucket"]
+        API --> Budget["Two-Phase Budget Ledger"]
+        API --> GW["Gateway Orchestrator"]
+        GW --> Route["Routing Engine + Resilience"]
+        Route --> Adapters["Async HTTPX Provider Adapters"]
+    end
+
+    Auth --> PG[("PostgreSQL 16")]
+    Budget --> PG
+    RL --> Redis[("Redis 7")]
+    Adapters --> OpenAI["OpenAI"]
+    Adapters --> Gemini["Google Gemini"]
+    Adapters --> Ollama["Ollama (Local)"]
+    Adapters --> Mock["Mock Provider"]
+    Core -->|"OTLP"| OTel["OTel Collector"]
+    Core -->|"/metrics"| Prom["Prometheus"]
+    Prom --> Grafana["Grafana"]
+```
+
+See [docs/architecture.md](docs/architecture.md) and [docs/database.md](docs/database.md) for the full module dependency table, request sequence diagram, and complete PostgreSQL ER diagram.
 
 ---
 
@@ -24,77 +63,128 @@ ModelMesh is a portfolio-grade, centralized LLM gateway and model management pla
 
 | Layer | Technologies |
 | --- | --- |
-| **Backend** | Python 3.12 (target runtime), FastAPI, Pydantic v2, SQLAlchemy 2.x (async), PostgreSQL, Alembic, Redis, HTTPX |
-| **Quality & Testing** | Pytest, Ruff, MyPy (or Pyright), contract/integration/security/concurrency/E2E suites |
-| **LLM Providers** | Google Gemini, OpenAI, Ollama, Mock provider, Anthropic (optional later) |
-| **Frontend** | React, TypeScript, Vite, Tailwind CSS, React Router, TanStack Query, Zod, Recharts |
+| **Backend** | Python 3.12 (Docker/CI; `>=3.11,<3.14`), FastAPI, Pydantic v2, SQLAlchemy 2.x (async), PostgreSQL 16, Alembic, Redis 7, HTTPX, Argon2id, PyJWT |
+| **Quality** | Pytest, Ruff, strict MyPy, Vitest, React Testing Library, Gitleaks |
+| **Providers** | OpenAI, Google Gemini, Ollama, MockProvider |
+| **Frontend** | React 19, TypeScript (strict), Vite, Tailwind CSS, React Router, TanStack Query, Zod, Recharts |
 | **Observability** | OpenTelemetry, Prometheus, Grafana |
 | **Infrastructure** | Docker, Docker Compose, GitHub Actions |
 
 ---
 
-## Repository Structure
+## API Examples
 
-```text
-modelmesh/
-├── .agents/rules/       # Workspace rules enforced by AI coding agents
-├── backend/             # FastAPI modular monolith, Alembic migrations, tests (Phase 1+)
-├── frontend/            # React + TypeScript admin dashboard (Phase 10+)
-├── infra/               # Docker Compose, Prometheus, Grafana, OTel configs (Phase 1/8/11)
-├── docs/                # Architecture, DB ER diagram, API, security, roadmap, ADRs
-├── .editorconfig
-├── .env.example
-├── .gitattributes
-├── .gitignore
-├── AGENTS.md
-└── README.md
+```bash
+# 1. Health & readiness
+curl http://localhost:8000/health/live
+curl http://localhost:8000/health/ready
+
+# 2. Register & login
+curl -X POST http://localhost:8000/api/v1/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"full_name":"Ada Lovelace","email":"ada@acme.dev","password":"StrongPassword!2026"}'
+
+curl -X POST http://localhost:8000/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"ada@acme.dev","password":"StrongPassword!2026"}'
+
+# 3. Create an organization (with Bearer access token)
+curl -X POST http://localhost:8000/api/v1/orgs \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Acme Labs","slug":"acme-labs"}'
+
+# 4. Run a routed completion from the Playground API
+curl -X POST http://localhost:8000/api/v1/orgs/$ORG_ID/playground/chat \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"mode":"auto","prompt":"Explain circuit breakers in 2 sentences."}'
 ```
 
-See [docs/architecture.md](docs/architecture.md) for the full target folder tree, module boundaries, and request lifecycle diagrams.
+---
+
+## Dashboard Screenshots
+
+> Live screenshots are intentionally omitted until captured from a running Docker Compose session (no fabricated mockups). Run the Docker Compose stack below and open `http://localhost:8080` (or `http://localhost:5173` in dev) to view all 12 screens.
+
+---
+
+## Local Development Setup
+
+```powershell
+# Environment template
+Copy-Item .env.example .env
+
+# Backend
+cd backend
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\uvicorn.exe modelmesh.main:app --reload --port 8000
+
+# Frontend (separate terminal)
+cd frontend
+npm install
+npm run dev
+```
+
+## Docker Compose Setup
+
+```bash
+# Development stack (PostgreSQL + Redis + Backend)
+docker compose -f infra/docker-compose.yml up -d --build
+docker compose -f infra/docker-compose.yml exec backend alembic upgrade head
+docker compose -f infra/docker-compose.yml exec backend python -m modelmesh.cli.seed
+
+# Include OpenTelemetry Collector + Prometheus + Grafana
+docker compose -f infra/docker-compose.yml --profile observability up -d
+```
+
+For production deployment, see [docs/deployment.md](docs/deployment.md) and `infra/docker-compose.prod.yml`.
+
+---
+
+## Testing Instructions
+
+```powershell
+# Backend
+cd backend
+.\.venv\Scripts\ruff.exe format --check src tests alembic
+.\.venv\Scripts\ruff.exe check src tests alembic
+.\.venv\Scripts\mypy.exe src tests
+.\.venv\Scripts\pytest.exe -v
+
+# Frontend
+cd frontend
+npm run typecheck
+npm test
+npm run build
+```
+
+---
+
+## Known Limitations & Honest Notes
+
+- Routing is **deterministic rule- and policy-driven** (not dynamic AI/ML routing).
+- Benchmark evaluators are **deterministic** — ModelMesh does not treat LLM-as-a-judge outputs as ground truth.
+- Local workstation verification skipped live Docker/PostgreSQL/Redis execution because Docker Desktop was stopped; GitHub Actions CI runs those live against Postgres 16 and Redis 7 service containers.
+- Public API-key-authenticated `/v1/chat/completions` HTTP route, Redis-backed shared circuit breakers, persistent idempotency deduplication, and Recharts v3 upgrade are tracked in [docs/architecture-review.md](docs/architecture-review.md).
 
 ---
 
 ## Documentation Index
 
-| Document | Purpose |
-| --- | --- |
-| [AGENTS.md](AGENTS.md) | Engineering rules and workflow contract for coding agents |
-| [docs/architecture.md](docs/architecture.md) | Modular monolith design, target structure, request flow, resilience pipeline |
-| [docs/database.md](docs/database.md) | PostgreSQL ER diagram, tables, indexing, transaction rules, Alembic conventions |
-| [docs/api.md](docs/api.md) | Planned gateway & management API endpoints, auth, error contract, headers |
-| [docs/security.md](docs/security.md) | Threat model, OWASP API Top 10 mapping, API key hashing, SSRF, RBAC |
-| [docs/development.md](docs/development.md) | Local setup, detected toolchain notes, planned commands, troubleshooting |
-| [docs/environment.md](docs/environment.md) | Environment variable reference, defaults, and sensitivity classifications |
-| [docs/roadmap.md](docs/roadmap.md) | Phase 0–12 implementation plan with dependencies and acceptance criteria |
-| [docs/git-strategy.md](docs/git-strategy.md) | Branching, Conventional Commits policy, commit budget, review rules |
-| [docs/risks.md](docs/risks.md) | Architectural, security, cost, and operational risk register |
-| [docs/adr/README.md](docs/adr/README.md) | Architecture Decision Records (ADRs) |
-
----
-
-## Local Quick Start
-
-> Application runtime files are scheduled for **Phase 1** (backend skeleton + PostgreSQL/Redis Compose).
-
-Today (Phase 0), inspect the baseline configuration and copy `.env.example` when ready:
-
-```powershell
-Copy-Item .env.example .env
-```
-
-Never commit `.env`. See [docs/development.md](docs/development.md) for local toolchain observations (note: Python 3.11, 3.13, and 3.14 are currently installed on this workstation; Python 3.12 is the target Docker/CI runtime).
-
----
-
-## Engineering Principles
-
-- **Modular monolith first**: Clear domain boundaries without premature microservices.
-- **Thin API routes**: Zero business logic inside FastAPI route handlers.
-- **Async I/O end to end**: Non-blocking HTTPX, SQLAlchemy async, and Redis async clients.
-- **Explicit security & honesty**: Never hardcode secrets, never fake commits, never claim features work without running tests.
-
----
-
-## License
-
-TBD (to be finalized before public release).
+- [AGENTS.md](AGENTS.md)
+- [docs/architecture.md](docs/architecture.md)
+- [docs/database.md](docs/database.md)
+- [docs/api.md](docs/api.md)
+- [docs/security.md](docs/security.md)
+- [docs/routing-and-reliability.md](docs/routing-and-reliability.md)
+- [docs/observability-and-evaluation.md](docs/observability-and-evaluation.md)
+- [docs/deployment.md](docs/deployment.md)
+- [docs/environment.md](docs/environment.md)
+- [docs/roadmap.md](docs/roadmap.md)
+- [docs/git-strategy.md](docs/git-strategy.md)
+- [docs/risks.md](docs/risks.md)
+- [docs/release-checklist.md](docs/release-checklist.md)
+- [docs/architecture-review.md](docs/architecture-review.md)
+- [docs/adr/README.md](docs/adr/README.md)
