@@ -1,0 +1,41 @@
+groups:
+  - name: modelmesh-gateway
+    rules:
+      - alert: ModelMeshHighErrorRate
+        expr: |
+          sum(rate(modelmesh_requests_total{status="failed"}[5m]))
+          /
+          clamp_min(sum(rate(modelmesh_requests_total[5m])), 0.001) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ModelMesh gateway error rate exceeded 10%"
+
+      - alert: ModelMeshElevatedFallbackRate
+        expr: |
+          sum(rate(modelmesh_requests_total{fallback="true"}[5m]))
+          /
+          clamp_min(sum(rate(modelmesh_requests_total[5m])), 0.001) > 0.25
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ModelMesh fallback rate exceeded 25%"
+
+      - alert: ModelMeshHighLatencyP95
+        expr: |
+          histogram_quantile(0.95, sum(rate(modelmesh_request_duration_seconds_bucket[5m])) by (le)) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ModelMesh p95 request latency exceeded 10s"
+
+      - alert: ModelMeshBudgetRejectionsSpike
+        expr: sum(increase(modelmesh_budget_rejections_total[15m])) > 10
+        for: 1m
+        labels:
+          severity: info
+        annotations:
+          summary: "Elevated budget rejections detected in the last 15 minutes"

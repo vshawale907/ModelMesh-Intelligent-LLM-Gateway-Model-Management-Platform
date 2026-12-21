@@ -1,0 +1,105 @@
+{
+  "title": "ModelMesh Gateway Overview",
+  "uid": "modelmesh-overview",
+  "tags": ["modelmesh", "llm-gateway"],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Gateway Request Rate (by status)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (status) (rate(modelmesh_requests_total[5m]))",
+          "legendFormat": "{{status}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Provider Performance (attempts by outcome)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (provider, outcome) (rate(modelmesh_provider_attempts_total[5m]))",
+          "legendFormat": "{{provider}} - {{outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Request Latency (p50 / p95 / p99)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(modelmesh_request_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(modelmesh_request_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum(rate(modelmesh_request_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p99"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Failure Analysis (errors by provider & class)",
+      "type": "barchart",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        {
+          "expr": "sum by (provider, error_class) (increase(modelmesh_provider_errors_total[1h]))",
+          "legendFormat": "{{provider}} ({{error_class}})"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Token Consumption (input vs output)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 16 },
+      "targets": [
+        {
+          "expr": "sum by (provider, direction) (rate(modelmesh_tokens_total[5m]))",
+          "legendFormat": "{{provider}} {{direction}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Estimated Cost (USD, 24h)",
+      "type": "stat",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 16 },
+      "fieldConfig": { "defaults": { "unit": "currencyUSD" } },
+      "targets": [
+        {
+          "expr": "sum(increase(modelmesh_cost_micro_usd_total[24h])) / 1000000",
+          "legendFormat": "Estimated USD"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Fallback Behavior (from -> to transitions)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 16 },
+      "targets": [
+        {
+          "expr": "sum by (from_provider, to_provider) (rate(modelmesh_fallback_attempts_total[5m]))",
+          "legendFormat": "{{from_provider}} -> {{to_provider}}"
+        }
+      ]
+    }
+  ]
+}
