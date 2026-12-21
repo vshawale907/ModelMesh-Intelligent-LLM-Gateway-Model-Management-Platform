@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from modelmesh.modules.api_keys.models import ApiKey
     from modelmesh.modules.audit.models import Request
     from modelmesh.modules.budgets.models import Budget
+    from modelmesh.modules.organizations.models import OrgMembership
     from modelmesh.modules.usage.models import UsageRecord
 
 
@@ -27,6 +28,10 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     is_platform_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
 
+    memberships: Mapped[list[OrgMembership]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
     created_api_keys: Mapped[list[ApiKey]] = relationship(back_populates="created_by_user")
     budgets: Mapped[list[Budget]] = relationship(back_populates="user")
     requests: Mapped[list[Request]] = relationship(back_populates="user")
