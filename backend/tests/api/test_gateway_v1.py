@@ -160,7 +160,7 @@ async def test_v1_chat_completions_success_idempotency_and_headers(
     assert mock_provider.call_count == 1
 
 
-async def test_v1_chat_completions_blocks_disallowed_model_stream_and_rate_limit(
+async def test_v1_chat_completions_blocks_disallowed_model_and_rate_limit(
     gw_env: tuple[AsyncClient, ApiKey, MockProvider, InMemoryBudgetStore],
 ) -> None:
     client, _, _, _ = gw_env
@@ -171,13 +171,6 @@ async def test_v1_chat_completions_blocks_disallowed_model_stream_and_rate_limit
     )
     assert denied_model.status_code == 403
     assert denied_model.json()["error"]["code"] == "model_not_permitted"
-
-    stream_req = await client.post(
-        "/v1/chat/completions",
-        json={"model": "auto", "stream": True, "messages": [{"role": "user", "content": "Hi"}]},
-    )
-    assert stream_req.status_code == 400
-    assert stream_req.json()["error"]["code"] == "stream_not_supported"
 
     # Exhaust RPM=2
     assert (
@@ -198,3 +191,18 @@ async def test_v1_chat_completions_blocks_disallowed_model_stream_and_rate_limit
     )
     assert limited.status_code == 429
     assert "Retry-After" in limited.headers
+
+
+async def test_v1_chat_completions_sse_streaming(
+    gw_env: tuple[AsyncClient, ApiKey, MockProvider, InMemoryBudgetStore],
+) -> None:
+    client, _, _, _ = gw_env
+    resp = await client.post(
+        "/v1/chat/completions",
+        json={"model": "auto", "stream": True, "messages": [{"role": "user", "content": "Hi"}]},
+    )
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/event-stream")
+    assert resp.headers["cache-control"] == "no-cache"
+    assert "Gateway " in resp.text
+    assert "data: [DONE]" in resp.text
