@@ -59,6 +59,11 @@ services:
       API_KEY_HMAC_SECRET: ${API_KEY_HMAC_SECRET:-replace-with-separate-32-byte-random-secret}
       LOG_PROMPT_CONTENT: ${LOG_PROMPT_CONTENT:-false}
       LOG_RESPONSE_CONTENT: ${LOG_RESPONSE_CONTENT:-false}
+      DISTRIBUTED_RESILIENCE_BACKEND: ${DISTRIBUTED_RESILIENCE_BACKEND:-memory}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
     ports:
       - "${APP_PORT:-8000}:8000"
     healthcheck:

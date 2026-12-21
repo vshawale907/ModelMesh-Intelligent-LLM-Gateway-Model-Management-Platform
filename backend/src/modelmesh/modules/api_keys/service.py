@@ -266,3 +266,12 @@ class ApiKeyService:
                 f"This API key is not permitted to access model '{normalized}'.",
                 code="model_not_permitted",
             )
+
+    @staticmethod
+    def assert_scope(record: ApiKey, required_scope: str) -> None:
+        """Enforce per-key functional scope authorization (OWASP API5)."""
+        if required_scope not in record.scopes:
+            raise AuthorizationError(
+                f"This API key lacks required scope '{required_scope}'.",
+                code="insufficient_scope",
+            )

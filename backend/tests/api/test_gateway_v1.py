@@ -206,3 +206,27 @@ async def test_v1_chat_completions_sse_streaming(
     assert resp.headers["cache-control"] == "no-cache"
     assert "Gateway " in resp.text
     assert "data: [DONE]" in resp.text
+
+
+async def test_v1_endpoints_enforce_api_key_scopes(
+    test_app: FastAPI,
+    gw_env: tuple[AsyncClient, ApiKey, MockProvider, InMemoryBudgetStore],
+) -> None:
+    client, api_key, _, _ = gw_env
+    # Read-only key cannot invoke /v1/chat/completions.
+    api_key.scopes = ["models:read"]
+    test_app.dependency_overrides[get_authenticated_api_key] = lambda: api_key
+
+    assert (await client.get("/v1/models")).status_code == 200
+    chat_denied = await client.post(
+        "/v1/chat/completions",
+        json={"model": "auto", "messages": [{"role": "user", "content": "Hi"}]},
+    )
+    assert chat_denied.status_code == 403
+    assert chat_denied.json()["error"]["code"] == "insufficient_scope"
+
+    # Completion-only key cannot list /v1/models.
+    api_key.scopes = ["chat:completions"]
+    models_denied = await client.get("/v1/models")
+    assert models_denied.status_code == 403
+    assert models_denied.json()["error"]["code"] == "insufficient_scope"

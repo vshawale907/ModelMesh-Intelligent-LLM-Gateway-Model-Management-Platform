@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from collections.abc import AsyncIterator
 from typing import Annotated, cast
@@ -24,7 +25,12 @@ from modelmesh.core.exceptions import (
     RateLimitExceededError,
     ValidationError,
 )
-from modelmesh.core.telemetry import record_budget_rejection, record_rate_limit_hit
+from modelmesh.core.telemetry import (
+    record_budget_rejection,
+    record_gateway_request,
+    record_provider_attempt,
+    record_rate_limit_hit,
+)
 from modelmesh.modules.api_keys.models import ApiKey
 from modelmesh.modules.audit.models import Request, RequestAttempt
 from modelmesh.modules.budgets.service import BudgetService, SqlAlchemyBudgetStore
@@ -103,9 +109,11 @@ BudgetServiceDep = Annotated[BudgetService, Depends(get_gateway_budget_service)]
 @router.get("/models", response_model=GatewayModelListResponse)
 async def list_gateway_models(
     api_key: AuthenticatedApiKeyDep,
+    api_key_service: ApiKeyServiceDep,
     session: DbSessionDep,
 ) -> GatewayModelListResponse:
     """List enabled models permitted for the authenticated API key."""
+    api_key_service.assert_scope(api_key, "models:read")
     stmt = (
         select(Model, Provider)
         .join(Provider, Provider.id == Model.provider_id)
@@ -140,6 +148,7 @@ async def create_chat_completion(
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> ChatCompletionResponse | StreamingResponse:
     """Execute a unified, rate-limited, budgeted, routed chat completion (JSON or SSE)."""
+    api_key_service.assert_scope(api_key, "chat:completions")
     if payload.model != "auto":
         api_key_service.assert_model_allowed(api_key, payload.model)
 
@@ -295,6 +304,8 @@ async def create_chat_completion(
 
         async def _sse_with_settle() -> AsyncIterator[str]:
             final_usage: dict[str, object] | None = None
+            stream_start = time.monotonic()
+            used_model_row = model_lookup.get((selected.provider, selected.model))
             try:
                 async for frame in stream_as_openai_sse(
                     provider_adapter.stream_chat_completion(stream_req),
@@ -306,11 +317,70 @@ async def create_chat_completion(
                         if isinstance(usage_candidate, dict):
                             final_usage = usage_candidate
                     yield frame
-            except Exception:
+            except Exception as exc:
+                stream_ms = max(0, round((time.monotonic() - stream_start) * 1000))
+                err_class = type(exc).__name__
+                await resilience.record_failure(
+                    selected.provider,
+                    selected.model,
+                    retryable=True,
+                )
+                record_provider_attempt(
+                    provider=selected.provider,
+                    model=selected.model,
+                    outcome="error",
+                    duration_seconds=stream_ms / 1000.0,
+                    error_class=err_class,
+                )
+                record_gateway_request(
+                    provider=selected.provider,
+                    model=selected.model,
+                    status="failed",
+                    fallback_used=False,
+                    duration_seconds=stream_ms / 1000.0,
+                )
                 await budget_service.release(handle=handle)
+                failed_req = Request(
+                    request_id=req_id,
+                    organization_id=api_key.organization_id,
+                    user_id=api_key.created_by_user_id,
+                    api_key_id=api_key.id,
+                    requested_model=payload.model,
+                    final_provider=selected.provider,
+                    final_model=selected.model,
+                    status="failed",
+                    http_status=502,
+                    fallback_used=False,
+                    attempt_count=1,
+                    latency_ms=stream_ms,
+                    error_code="stream_error",
+                    metadata_redacted={
+                        "source": "gateway_v1",
+                        "stream": True,
+                        "strategy": policy.strategy.value,
+                    },
+                )
+                session.add(failed_req)
+                await session.flush()
+                session.add(
+                    RequestAttempt(
+                        gateway_request_id=failed_req.id,
+                        model_id=used_model_row.id if used_model_row else None,
+                        attempt_number=1,
+                        provider_slug=selected.provider,
+                        model_key=selected.model,
+                        outcome="error",
+                        latency_ms=stream_ms,
+                        error_class=err_class,
+                        error_message_safe="Upstream streaming response failed.",
+                        is_retry=False,
+                        is_fallback=False,
+                    )
+                )
                 await session.commit()
                 raise
-            used_model_row = model_lookup.get((selected.provider, selected.model))
+
+            stream_ms = max(0, round((time.monotonic() - stream_start) * 1000))
             in_tok = (
                 int(str(final_usage["prompt_tokens"]))
                 if final_usage is not None and "prompt_tokens" in final_usage
@@ -338,8 +408,85 @@ async def create_chat_completion(
                 input_tokens=in_tok,
                 output_tokens=out_tok,
             )
+            await resilience.record_success(
+                selected.provider,
+                selected.model,
+                latency_ms=stream_ms,
+            )
+            record_provider_attempt(
+                provider=selected.provider,
+                model=selected.model,
+                outcome="success",
+                duration_seconds=stream_ms / 1000.0,
+            )
+            record_gateway_request(
+                provider=selected.provider,
+                model=selected.model,
+                status="succeeded",
+                fallback_used=False,
+                duration_seconds=stream_ms / 1000.0,
+                prompt_tokens=in_tok,
+                completion_tokens=out_tok,
+                estimated_cost_micro_usd=settled_cost.estimated_cost_micro_usd,
+            )
             await budget_service.settle(
                 handle=handle, actual_micro_usd=settled_cost.estimated_cost_micro_usd
+            )
+            gw_stream_req = Request(
+                request_id=req_id,
+                organization_id=api_key.organization_id,
+                user_id=api_key.created_by_user_id,
+                api_key_id=api_key.id,
+                requested_model=payload.model,
+                final_provider=selected.provider,
+                final_model=selected.model,
+                status="succeeded",
+                http_status=200,
+                fallback_used=False,
+                attempt_count=1,
+                latency_ms=stream_ms,
+                prompt_tokens=in_tok,
+                completion_tokens=out_tok,
+                cost_micro_usd=settled_cost.estimated_cost_micro_usd,
+                metadata_redacted={
+                    "source": "gateway_v1",
+                    "stream": True,
+                    "strategy": policy.strategy.value,
+                },
+            )
+            session.add(gw_stream_req)
+            await session.flush()
+            att_stream = RequestAttempt(
+                gateway_request_id=gw_stream_req.id,
+                model_id=used_model_row.id if used_model_row else None,
+                attempt_number=1,
+                provider_slug=selected.provider,
+                model_key=selected.model,
+                outcome="success",
+                http_status=200,
+                latency_ms=stream_ms,
+                is_retry=False,
+                is_fallback=False,
+            )
+            session.add(att_stream)
+            await session.flush()
+            session.add(
+                UsageRecord(
+                    gateway_request_id=gw_stream_req.id,
+                    organization_id=api_key.organization_id,
+                    user_id=api_key.created_by_user_id,
+                    api_key_id=api_key.id,
+                    model_id=used_model_row.id if used_model_row else None,
+                    prompt_tokens=in_tok,
+                    completion_tokens=out_tok,
+                    total_tokens=in_tok + out_tok,
+                    cost_micro_usd=settled_cost.estimated_cost_micro_usd,
+                    pricing_version=settled_cost.pricing_version,
+                    provider_attempt_id=att_stream.id,
+                    provider_slug=selected.provider,
+                    model_key=selected.model,
+                    request_duration_ms=stream_ms,
+                )
             )
             await session.commit()
 
@@ -364,8 +511,42 @@ async def create_chat_completion(
             request_id=req_id,
             idempotency_key=idempotency_key,
         )
-    except AllProvidersFailedError:
+    except AllProvidersFailedError as exc:
         await budget_service.release(handle=handle)
+        failed_gw_req = Request(
+            request_id=req_id,
+            organization_id=api_key.organization_id,
+            user_id=api_key.created_by_user_id,
+            api_key_id=api_key.id,
+            requested_model=payload.model,
+            status="failed",
+            http_status=503,
+            fallback_used=any(a.is_fallback for a in exc.attempts),
+            attempt_count=len(exc.attempts),
+            latency_ms=sum(a.latency_ms for a in exc.attempts),
+            error_code="all_providers_failed",
+            metadata_redacted={"source": "gateway_v1", "strategy": policy.strategy.value},
+        )
+        session.add(failed_gw_req)
+        await session.flush()
+        for att in exc.attempts:
+            matched_model = model_lookup.get((att.provider, att.model))
+            session.add(
+                RequestAttempt(
+                    gateway_request_id=failed_gw_req.id,
+                    model_id=matched_model.id if matched_model else None,
+                    attempt_number=att.attempt_number,
+                    provider_slug=att.provider,
+                    model_key=att.model,
+                    outcome=att.outcome,
+                    http_status=att.http_status,
+                    latency_ms=att.latency_ms,
+                    error_class=att.failure_category,
+                    error_message_safe=att.error_message_safe,
+                    is_retry=att.is_retry,
+                    is_fallback=att.is_fallback,
+                )
+            )
         await session.commit()
         raise
 
