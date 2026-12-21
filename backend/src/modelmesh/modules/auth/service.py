@@ -6,11 +6,12 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from modelmesh.core.config import Settings
-from modelmesh.core.exceptions import AuthenticationError, ConflictError
+from modelmesh.core.exceptions import AuthenticationError, ConflictError, RateLimitExceededError
 from modelmesh.core.security import create_token, decode_token, hash_password, verify_password
 from modelmesh.modules.auth.models import User
 from modelmesh.modules.auth.repository import (
     AuthRepositoryProtocol,
+    LoginThrottleProtocol,
     TokenRevocationStoreProtocol,
 )
 from modelmesh.modules.auth.schemas import (
@@ -33,10 +34,13 @@ class AuthService:
         repo: AuthRepositoryProtocol,
         revocation_store: TokenRevocationStoreProtocol,
         settings: Settings,
+        *,
+        login_throttle: LoginThrottleProtocol | None = None,
     ) -> None:
         self._repo = repo
         self._revocation = revocation_store
         self._settings = settings
+        self._throttle = login_throttle
 
     def _issue_token_pair(self, user_id: uuid.UUID) -> TokenPairResponse:
         secret = self._settings.jwt_secret_key.get_secret_value()
@@ -76,17 +80,30 @@ class AuthService:
         )
 
     async def login(self, payload: LoginRequest) -> TokenPairResponse:
+        if self._throttle is not None and await self._throttle.is_blocked(payload.email):
+            raise RateLimitExceededError(
+                "Too many failed login attempts. Please try again later.",
+                code="login_throttled",
+                retry_after_seconds=300,
+            )
+
         user = await self._repo.get_user_by_email(payload.email)
         if user is None:
             verify_password(payload.password, _DUMMY_PASSWORD_HASH)
+            if self._throttle is not None:
+                await self._throttle.record_failure(payload.email)
             raise AuthenticationError("Invalid email or password.")
 
         if not verify_password(payload.password, user.password_hash):
+            if self._throttle is not None:
+                await self._throttle.record_failure(payload.email)
             raise AuthenticationError("Invalid email or password.")
 
         if not user.is_active:
             raise AuthenticationError("This account is disabled.", code="account_disabled")
 
+        if self._throttle is not None:
+            await self._throttle.clear(payload.email)
         return self._issue_token_pair(user.id)
 
     async def refresh(self, refresh_token: str) -> TokenPairResponse:

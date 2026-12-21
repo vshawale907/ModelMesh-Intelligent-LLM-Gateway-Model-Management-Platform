@@ -9,6 +9,16 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_COMMON_WEAK_PASSWORDS = frozenset(
+    {
+        "password1234",
+        "password12345",
+        "123456789012",
+        "qwertyuiopas",
+        "letmein12345",
+        "admin1234567",
+    }
+)
 
 
 class RegisterRequest(BaseModel):
@@ -31,6 +41,18 @@ class RegisterRequest(BaseModel):
         if len(cleaned) < 2:
             raise ValueError("Full name must be at least 2 characters.")
         return cleaned
+
+    @field_validator("password")
+    @classmethod
+    def _validate_password_strength(cls, value: str) -> str:
+        lowered = value.lower()
+        if lowered in _COMMON_WEAK_PASSWORDS or len(set(value)) < 5:
+            raise ValueError("Password is too weak or predictable.")
+        has_letter = any(ch.isalpha() for ch in value)
+        has_digit_or_symbol = any(not ch.isalpha() for ch in value)
+        if not (has_letter and has_digit_or_symbol):
+            raise ValueError("Password must include both letters and numbers or symbols.")
+        return value
 
 
 class LoginRequest(BaseModel):

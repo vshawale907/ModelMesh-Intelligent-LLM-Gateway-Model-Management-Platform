@@ -39,6 +39,14 @@ class TokenRevocationStoreProtocol(Protocol):
     async def is_revoked(self, jti: str) -> bool: ...
 
 
+class LoginThrottleProtocol(Protocol):
+    async def is_blocked(self, identifier: str) -> bool: ...
+
+    async def record_failure(self, identifier: str) -> None: ...
+
+    async def clear(self, identifier: str) -> None: ...
+
+
 class SqlAlchemyAuthRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -95,3 +103,33 @@ class RedisTokenRevocationStore:
 
     async def is_revoked(self, jti: str) -> bool:
         return bool(await self._redis.exists(self._keys.build("auth", "revoked_jti", jti)))
+
+
+class RedisLoginThrottle:
+    """Simple fixed-window Redis counter throttling repeated failed logins."""
+
+    def __init__(
+        self,
+        redis: Redis,
+        key_builder: RedisKeyBuilder,
+        *,
+        max_attempts: int = 5,
+        window_seconds: int = 300,
+    ) -> None:
+        self._redis = redis
+        self._keys = key_builder
+        self._max_attempts = max_attempts
+        self._window_seconds = window_seconds
+
+    async def is_blocked(self, identifier: str) -> bool:
+        raw = await self._redis.get(self._keys.build("auth", "login_fail", identifier))
+        return int(raw) >= self._max_attempts if raw is not None else False
+
+    async def record_failure(self, identifier: str) -> None:
+        key = self._keys.build("auth", "login_fail", identifier)
+        count = await self._redis.incr(key)
+        if int(count) == 1:
+            await self._redis.expire(key, self._window_seconds)
+
+    async def clear(self, identifier: str) -> None:
+        await self._redis.delete(self._keys.build("auth", "login_fail", identifier))

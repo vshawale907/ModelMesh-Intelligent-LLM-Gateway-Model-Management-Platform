@@ -18,6 +18,7 @@ from modelmesh.modules.audit.repository import SqlAlchemyAuditRepository
 from modelmesh.modules.audit.service import AuditService
 from modelmesh.modules.auth.models import User
 from modelmesh.modules.auth.repository import (
+    RedisLoginThrottle,
     RedisTokenRevocationStore,
     SqlAlchemyAuthRepository,
 )
@@ -74,6 +75,7 @@ def get_auth_service(
         repo=SqlAlchemyAuthRepository(session),
         revocation_store=RedisTokenRevocationStore(redis_manager.client, redis_manager.keys),
         settings=settings,
+        login_throttle=RedisLoginThrottle(redis_manager.client, redis_manager.keys),
     )
 
 
