@@ -8,12 +8,12 @@ Honest status of every release gate — **do not claim production readiness for 
 - [x] Backend strict MyPy (`mypy src tests`) passes
 - [x] Backend unit, contract, API, auth/OWASP security, concurrency, routing, telemetry & benchmark tests pass
 - [x] Alembic migrations `0001` through `0006` generate clean PostgreSQL DDL offline
-- [x] Frontend strict TypeScript (`tsc --noEmit`), route-level code splitting, Vitest flows/component tests, and Vite production build pass
+- [x] Frontend strict TypeScript (`tsc --noEmit`), route-level code splitting, Vitest v5 flows/component tests, and Vite production build pass
 - [x] Public OpenAI-compatible `/v1/models` and `/v1/chat/completions` (JSON + SSE streaming + `Idempotency-Key`) implemented and API-tested
-- [x] Anthropic Messages API adapter (JSON + SSE streaming) implemented and contract-tested
+- [x] All 5 provider adapters (**OpenAI**, **Anthropic**, **Gemini**, **Ollama**, **Mock**) support streaming and are contract-tested
 - [x] Organization-scoped Benchmarks REST API and React comparison page implemented and tested
-- [x] Atomic Redis Lua `RedisCircuitBreakerStore` and `RedisModelHealthTracker` implemented and unit-tested *(not yet wired as default in `GatewayService`)*
-- [ ] Live PostgreSQL 16 + Redis 7 integration tests & `upgrade -> downgrade -> upgrade` executed *(blocked locally because Docker Desktop daemon is stopped; configured to run automatically in GitHub Actions CI)*
+- [x] `ResilienceCoordinator` wired into `GatewayService` & app lifespan (`DISTRIBUTED_RESILIENCE_BACKEND=memory|redis`) with atomic Redis Lua `RedisCircuitBreakerStore` and `RedisModelHealthTracker`
+- [x] Live PostgreSQL 16 + Redis 7 integration tests, `alembic upgrade -> downgrade -> upgrade`, and idempotent catalog seed **passed in GitHub Actions CI** (run `50755238079`)
 - [ ] Live cloud calls against real OpenAI / Gemini / Anthropic / Ollama endpoints verified with real credentials
 
 ## Security & Privacy
@@ -28,7 +28,7 @@ Honest status of every release gate — **do not claim production readiness for 
 - [x] `LOG_PROMPT_CONTENT=false` and `LOG_RESPONSE_CONTENT=false` enforced in production config validation
 - [x] Non-root multi-stage Dockerfiles (`backend/Dockerfile`, `frontend/Dockerfile`) with `no-new-privileges` & `read_only` root FS in `docker-compose.prod.yml`
 - [ ] External penetration test & TLS ingress verification (deployment environment responsibility)
-- [ ] Upgrade `recharts` from v2 to v3 and resolve `npm audit` advisories before public production deployment
+- [x] Upgraded `recharts` to v3, `zod` to v4, and `vitest` to v5 (`npm audit`: **0 vulnerabilities**)
 
 ## CI/CD & Documentation
 - [x] GitHub Actions CI workflow (`.github/workflows/ci.yml`) — backend, frontend, migrations, secret scan
