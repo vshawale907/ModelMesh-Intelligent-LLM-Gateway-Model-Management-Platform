@@ -13,10 +13,15 @@ from modelmesh import __version__
 from modelmesh.api.errors import register_exception_handlers
 from modelmesh.api.middleware import RequestIDMiddleware, SecurityHeadersMiddleware
 from modelmesh.api.v1.health import router as health_router
+from modelmesh.api.v1.metrics import router as metrics_router
 from modelmesh.api.v1.router import api_v1_router
 from modelmesh.core.config import Settings, get_settings
 from modelmesh.core.logging import configure_logging
 from modelmesh.db.session import DatabaseManager
+from modelmesh.modules.resilience.circuit_breaker import CircuitBreakerRegistry
+from modelmesh.modules.resilience.metrics import RoutingMetricsRecorder
+from modelmesh.modules.routing.health import ModelHealthTracker
+from modelmesh.providers.registry import ProviderRegistry, build_default_provider_registry
 from modelmesh.redis.client import RedisManager
 
 logger = logging.getLogger(__name__)
@@ -27,6 +32,7 @@ def create_app(
     *,
     db_manager: DatabaseManager | None = None,
     redis_manager: RedisManager | None = None,
+    provider_registry: ProviderRegistry | None = None,
 ) -> FastAPI:
     """Create and configure a FastAPI application instance."""
     resolved_settings = settings or get_settings()
@@ -37,8 +43,10 @@ def create_app(
 
     owns_db = db_manager is None
     owns_redis = redis_manager is None
+    owns_providers = provider_registry is None
     resolved_db = db_manager or DatabaseManager(resolved_settings)
     resolved_redis = redis_manager or RedisManager(resolved_settings)
+    resolved_providers = provider_registry or build_default_provider_registry(resolved_settings)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -54,6 +62,8 @@ def create_app(
         try:
             yield
         finally:
+            if owns_providers:
+                await resolved_providers.aclose()
             if owns_redis:
                 await resolved_redis.close()
             if owns_db:
@@ -74,6 +84,10 @@ def create_app(
     app.state.settings = resolved_settings
     app.state.db_manager = resolved_db
     app.state.redis_manager = resolved_redis
+    app.state.provider_registry = resolved_providers
+    app.state.circuit_breakers = CircuitBreakerRegistry()
+    app.state.health_tracker = ModelHealthTracker()
+    app.state.routing_metrics = RoutingMetricsRecorder()
 
     app.add_middleware(
         CORSMiddleware,
@@ -90,6 +104,7 @@ def create_app(
 
     # Root health probes match Kubernetes/Compose conventions; /api/v1 hosts versioned routes.
     app.include_router(health_router)
+    app.include_router(metrics_router)
     app.include_router(api_v1_router, prefix=resolved_settings.api_v1_prefix)
 
     return app
