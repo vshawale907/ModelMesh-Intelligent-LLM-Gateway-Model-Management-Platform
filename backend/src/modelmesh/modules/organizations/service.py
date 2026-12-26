@@ -164,7 +164,10 @@ class OrganizationService:
         )
         target_user = await self._repo.get_user_by_email(payload.email)
         if target_user is None:
-            raise NotFoundError("Target user not found.")
+            raise NotFoundError(
+                "No registered ModelMesh user found for that email. "
+                "Ask them to register an account first."
+            )
 
         existing = await self._repo.get_membership(org_id, target_user.id)
         if existing is not None:

@@ -43,30 +43,46 @@ export function SettingsPage() {
         method: "POST",
         body: { name: orgName.trim(), slug: orgSlug.trim().toLowerCase() },
       }),
+    onMutate: () => {
+      setFeedback(null);
+      setError(null);
+    },
     onSuccess: async (org) => {
       await refreshProfile();
       setActiveOrgId(org.id);
+      void qc.invalidateQueries({ queryKey: ["audit-logs", org.id] });
       setOrgName("");
       setOrgSlug("");
       setError(null);
       setFeedback(`Created organization "${org.name}".`);
     },
-    onError: (err) => setError((err as Error).message),
+    onError: (err) => {
+      setFeedback(null);
+      setError((err as Error).message);
+    },
   });
 
   const addMemberMutation = useMutation({
     mutationFn: () =>
       apiRequest(`/api/v1/orgs/${activeOrgId}/members`, OrgMemberSchema, {
         method: "POST",
-        body: { email: memberEmail.trim(), role: memberRole },
+        body: { email: memberEmail.trim().toLowerCase(), role: memberRole },
       }),
+    onMutate: () => {
+      setFeedback(null);
+      setError(null);
+    },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["org-members", activeOrgId] });
+      void qc.invalidateQueries({ queryKey: ["audit-logs", activeOrgId] });
       setMemberEmail("");
       setError(null);
       setFeedback("Member added.");
     },
-    onError: (err) => setError((err as Error).message),
+    onError: (err) => {
+      setFeedback(null);
+      setError((err as Error).message);
+    },
   });
 
   const removeMemberMutation = useMutation({
@@ -74,9 +90,22 @@ export function SettingsPage() {
       apiRequest(`/api/v1/orgs/${activeOrgId}/members/${userId}`, null, {
         method: "DELETE",
       }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["org-members", activeOrgId] }),
-    onError: (err) => setError((err as Error).message),
+    onMutate: () => {
+      setFeedback(null);
+      setError(null);
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["org-members", activeOrgId] });
+      void qc.invalidateQueries({ queryKey: ["audit-logs", activeOrgId] });
+      setFeedback("Member removed.");
+    },
+    onError: (err) => {
+      setFeedback(null);
+      setError((err as Error).message);
+    },
   });
+
+  const ownerCount = membersQuery.data?.filter((m) => m.role === "owner").length ?? 0;
 
   const handleCreateOrg = (e: FormEvent) => {
     e.preventDefault();
@@ -135,7 +164,10 @@ export function SettingsPage() {
       {activeOrgId ? (
         <>
           <div className="card p-5">
-            <h2 className="mb-3 text-sm font-semibold text-slate-900">Members &amp; Roles</h2>
+            <h2 className="mb-1 text-sm font-semibold text-slate-900">Members &amp; Roles</h2>
+            <p className="mb-3 text-xs text-slate-500">
+              Only teammates who have already registered a ModelMesh account can be added by email.
+            </p>
             <form onSubmit={handleAddMember} className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <input
                 aria-label="Member email"
@@ -164,25 +196,30 @@ export function SettingsPage() {
 
             {membersQuery.data ? (
               <ul className="divide-y divide-slate-100 text-sm">
-                {membersQuery.data.map((m) => (
-                  <li key={m.id} className="flex items-center justify-between py-2.5">
-                    <div>
-                      <p className="font-medium text-slate-900">{m.full_name ?? m.user_id}</p>
-                      <p className="text-xs text-slate-500">{m.email ?? ""}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <StatusBadge label={m.role} tone="info" />
-                      <button
-                        type="button"
-                        aria-label={`Remove ${m.email ?? m.user_id}`}
-                        className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                        onClick={() => removeMemberMutation.mutate(m.user_id)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </li>
-                ))}
+                {membersQuery.data.map((m) => {
+                  const isLastOwner = m.role === "owner" && ownerCount <= 1;
+                  return (
+                    <li key={m.id} className="flex items-center justify-between py-2.5">
+                      <div>
+                        <p className="font-medium text-slate-900">{m.full_name ?? m.user_id}</p>
+                        <p className="text-xs text-slate-500">{m.email ?? ""}</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <StatusBadge label={m.role} tone="info" />
+                        <button
+                          type="button"
+                          disabled={isLastOwner || removeMemberMutation.isPending}
+                          title={isLastOwner ? "Cannot remove the last owner" : "Remove member"}
+                          aria-label={`Remove ${m.email ?? m.user_id}`}
+                          className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-slate-400"
+                          onClick={() => removeMemberMutation.mutate(m.user_id)}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             ) : null}
           </div>

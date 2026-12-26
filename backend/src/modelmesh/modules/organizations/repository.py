@@ -117,4 +117,7 @@ class SqlAlchemyOrganizationRepository:
         return int(await self._session.scalar(stmt) or 0)
 
     async def get_user_by_email(self, email: str) -> User | None:
-        return (await self._session.scalars(select(User).where(User.email == email))).first()
+        normalized = email.strip().lower()
+        return (
+            await self._session.scalars(select(User).where(func.lower(User.email) == normalized))
+        ).first()
